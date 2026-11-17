@@ -121,7 +121,7 @@ function result(){
 }
 document.addEventListener("fs-log",()=>{if(app._show)app._show(app._j||0)});
 app.onclick=e=>{
-  const db=e.target.closest("[data-done]");if(db&&window.FSTrack){FSTrack.toggle(db.dataset.done,db.dataset.rx);const on=FSTrack.has(db.dataset.done);db.setAttribute("aria-pressed",on);db.textContent=on?"✓ Done":"Mark done";FSTrack.sum("#daySum");return}
+  const db=e.target.closest("[data-done]");if(db&&window.FSTrack){FSTrack.toggle(db.dataset.done,db.dataset.rx);const on=FSTrack.has(db.dataset.done);db.setAttribute("aria-pressed",on);db.textContent=on?"✓ Done":"Mark done";FSTrack.sum("#daySum");if(on){if(window.FSToast)FSToast.show(`🔥 Completed: ${db.dataset.done}`,"✓","good");if(window.FSRestTimer)FSRestTimer.promptRest(60,db.dataset.done)}return}
   const vb=e.target.closest("[data-vid]");if(vb&&window.FSDemo){FSDemo.open(vb.dataset.vid);return}
   const cb=e.target.closest("[data-cam]");if(cb&&window.FSCoach){FSCoach.open(cb.dataset.cam);return}
   const c=e.target.closest(".chip");

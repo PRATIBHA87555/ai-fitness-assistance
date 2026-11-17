@@ -8,16 +8,34 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/features.css">
 <script src="js/theme.js"></script>
 </head>
 <body>
 <div class="wrap">
 <nav>
   <a class="logo" href="#top">Fit<b>Saathi</b></a>
-  <div class="nav-r"><a class="h" href="#health">Health</a><a class="h" href="#features">Features</a>
-<a class="h" href="demos.html">Videos</a>
-<a class="h" href="experts.html">Doctors</a><a class="btn" href="plan.html">Start free</a></div>
+  <div class="nav-r">
+    <div class="nav-drop">
+      <button type="button" class="nav-drop-btn" aria-haspopup="true" aria-expanded="false">
+        <span>Tools &amp; Guides</span>
+        <svg class="nav-drop-caret" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
+      </button>
+      <div class="nav-drop-menu" role="menu">
+        <a href="#calc" role="menuitem">🔥 Body Calculator &amp; Macros</a>
+        <a href="#nutrition" role="menuitem">🥗 Indian Nutrition &amp; Swaps</a>
+        <a href="#health" role="menuitem">🩺 Health Guard &amp; Safety</a>
+        <a href="#start" role="menuitem">💧 Hydration &amp; Dashboard</a>
+        <a href="#features" role="menuitem">⚡ All Features</a>
+      </div>
+    </div>
+    <a class="h" href="demos.html">Videos</a>
+    <a class="h" href="experts.html">Doctors</a>
+    <a class="btn" href="plan.html">Start free</a>
+  </div>
 </nav>
+
+<div id="userWelcomeBanner" class="fs-welcome-banner" style="display:none"></div>
 
 <header class="hero" id="top">
   <div>
@@ -25,6 +43,7 @@
     <h1>Train smart around your body, not against it.</h1>
     <p class="lead">FitSaathi builds your workout and meal plan from your goals, your medical history and your posture. Every exercise is checked for safety before it reaches you.</p>
     <div class="cta"><a class="btn" href="plan.html">Build my plan</a><a class="btn ghost" href="demos.html">Watch exercise videos</a></div>
+    <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap"><a href="#calc" class="chip" style="font-size:.82rem;min-height:36px;padding:6px 14px">🔥 Instant Calculator</a><a href="#nutrition" class="chip" style="font-size:.82rem;min-height:36px;padding:6px 14px">🥗 Indian Protein Guide</a><a href="#start" class="chip" style="font-size:.82rem;min-height:36px;padding:6px 14px">💧 Daily Water Tracker</a></div>
     <p class="trust">Indian meals, Hindi and English, works on any phone. Your health data stays private.</p>
   </div>
   <div class="heroPhoto" id="posture"><img src="assets/squat.jpg" alt="Group doing lunges in a gym"></div>
@@ -42,6 +61,8 @@
 <div class="grid3"><div class="card step"><i>1</i><h3>Tell us about you</h3><p>Your goal, body, health conditions and diet, in about two minutes.</p></div>
 <div class="card step"><i>2</i><h3>Get your safe plan</h3><p>Workouts and Indian meals, with unsafe exercises swapped automatically.</p></div>
 <div class="card step"><i>3</i><h3>Train with a coach</h3><p>Use the camera posture coach, track progress and ask the AI assistant.</p></div></div></div></section>
+
+<section id="calc"><div class="wrap" id="calcMount"></div></section>
 
 <section id="features"><div class="wrap"><span class="eyebrow">Features</span><h2>Everything you need, in one place.</h2>
 <div class="grid3">
@@ -64,6 +85,8 @@
   <div class="card" id="plan" aria-live="polite"></div>
 </div></section>
 
+<section id="nutrition"><div class="wrap" id="foodMount"></div></section>
+
 <section id="videos"><div class="wrap"><div class="cta-band"><div><span class="eyebrow">Video library</span><h2>See every exercise done right.</h2><p class="lead">27 exercises with demo videos, form cues and common mistakes.</p></div><a class="btn" href="demos.html">Open video library</a></div></div></section>
 
 <section id="start"><div class="wrap">
@@ -78,11 +101,17 @@
     <div class="card"><div class="big">12</div><p class="lead" style="font-size:.95rem">day streak</p><p style="margin-top:18px;font-weight:600">Posture score</p><div class="big" style="color:var(--good)">84</div><p class="lead" style="font-size:.9rem">up 6 from last week</p></div>
     <div class="card"><h3>Workouts this week</h3><div class="bars" aria-hidden="true"><i style="height:60%" class="on"><span>M</span></i><i style="height:85%" class="on"><span>T</span></i><i style="height:40%"><span>W</span></i><i style="height:95%" class="on"><span>T</span></i><i style="height:70%" class="on"><span>F</span></i><i style="height:30%"><span>S</span></i><i style="height:20%"><span>S</span></i></div><div style="height:22px"></div></div>
   </div>
+  <div id="waterMount" style="margin-top:28px"></div>
   <div style="margin-top:36px"><a class="btn" href="plan.html">Build my plan</a></div>
 </div></section>
 
 <footer><div class="wrap fcols"><div><a class="logo" href="index.html">Fit<b>Saathi</b></a><p>AI fitness coach for India: safe plans, posture checks and expert guidance.</p></div><div><h4>Explore</h4><a href="plan.html">Build my plan</a><a href="demos.html">Video library</a><a href="experts.html">Doctors and trainers</a></div><div><h4>Safety</h4><p>FitSaathi gives fitness guidance, not medical advice. If you have a heart condition, are pregnant or recovering from surgery, talk to your doctor first. Posture feedback is approximate.</p></div></div></footer>
 
+<script src="js/toast.js"></script>
+<script src="js/personalize.js"></script>
+<script src="js/hydration.js"></script>
+<script src="js/foodguide.js"></script>
+<script src="js/calculator.js"></script>
 <script src="js/app.js"></script>
 <script src="js/tracker.js"></script>
 <script src="js/videos.js"></script>
@@ -93,5 +122,12 @@
 <script src="js/health.js"></script>
 <script src="js/localai.js"></script>
 <script src="js/assistant.js"></script>
+<script>
+  document.addEventListener("DOMContentLoaded", () => {
+    if (window.FSCalculator) FSCalculator.render("#calcMount");
+    if (window.FSFoodGuide) FSFoodGuide.render("#foodMount");
+    if (window.FSHydration) FSHydration.renderCard("#waterMount");
+  });
+</script>
 </body>
 </html>

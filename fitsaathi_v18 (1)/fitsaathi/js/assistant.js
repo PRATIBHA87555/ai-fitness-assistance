@@ -36,16 +36,78 @@ async function reply(q){
   if(!k)return hi?`${nm}main workout, khana, protein, paani, posture aur dard ke sawaalon mein madad kar sakta hoon. Thoda aur detail mein poochhein.`:`${nm}I can help with workouts, food, protein, water, posture and pain. Could you ask in a bit more detail?`;
   return (hi?k[2]:k[1])+(k[0].source.startsWith("chest")?"":" "+(hi?safety.hi:safety.en));
 }
-document.body.insertAdjacentHTML("beforeend",`<button id="aiB" class="aiB" aria-label="Open FitSaathi assistant" type="button">Ask AI</button><div id="aiP" class="aiP" hidden role="dialog" aria-label="FitSaathi assistant"><div class="aiH"><strong>FitSaathi Assistant</strong><button id="aiHb" type="button" class="hbtn">🩺 Doctor &amp; Trainer</button><button id="aiLocal" type="button" class="hbtn">⚡ Free AI</button><button id="aiClr" type="button" class="hbtn">New chat</button><button id="aiX" type="button" aria-label="Close">×</button></div><div id="aiM" class="aiM" aria-live="polite"></div><div class="aiQ" id="aiQ"></div><form id="aiF"><input id="aiI" type="text" placeholder="Ask in English or Hinglish" autocomplete="off"><button type="button" id="aiMic" class="mic" aria-label="Speak your question">🎤</button><button class="btn" type="submit">Send</button></form></div>`);
+document.body.insertAdjacentHTML("beforeend",`<button id="aiB" class="aiB" aria-label="Open FitSaathi assistant" type="button">Ask AI</button><div id="aiP" class="aiP" hidden role="dialog" aria-label="FitSaathi assistant"><div class="aiH"><div class="aiH-title"><span class="ai-status-dot"></span><div><strong>FitSaathi AI</strong><span class="ai-subtitle">Coach &amp; Health Guide</span></div></div><div class="aiH-actions"><button id="aiSpeechTgl" type="button" class="ai-ico-btn" title="Toggle Voice Response Mode" aria-label="Voice Mode">🔊</button><button id="aiMax" type="button" class="ai-ico-btn" title="Toggle Fullscreen" aria-label="Toggle Fullscreen">⛶</button><button id="aiHb" type="button" class="ai-ico-btn" title="Online Doctors &amp; Trainers" aria-label="Doctors and Trainers">🩺</button><button id="aiLocal" type="button" class="ai-ico-btn" title="Free Browser AI (WebLLM)" aria-label="Free AI">⚡</button><button id="aiClr" type="button" class="ai-ico-btn" title="New chat" aria-label="New chat">↺</button><button id="aiX" type="button" class="ai-ico-btn close" aria-label="Close">×</button></div></div><div id="aiM" class="aiM" aria-live="polite"></div><div class="aiQ" id="aiQ"></div><form id="aiF"><input id="aiI" type="text" placeholder="Ask in English or Hinglish" autocomplete="off"><button type="button" id="aiMic" class="mic" aria-label="Speak your question">🎤</button><button class="btn" type="submit">Send</button></form></div>`);
 const $=s=>document.querySelector(s),M=$("#aiM");
 const esc=s=>s.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c])),rich=s=>esc(s).replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/^[-*] (.+)$/gm,"• $1").replace(/\n/g,"<br>");
-const add=(t,c)=>{const d=document.createElement("div");d.className="aiMsg "+c;c=="b"?d.innerHTML=rich(t):d.textContent=t;M.appendChild(d);M.scrollTop=M.scrollHeight};
+
+let autoVoice = true; // Enabled by default for interactive speech
+function speak(text){
+  if(!window.speechSynthesis)return;
+  window.speechSynthesis.cancel();
+  const clean=text.replace(/<[^>]*>/g,"").replace(/\*\*(.*?)\*\*/g,"$1").replace(/[#*•]/g,"").trim();
+  if(!clean)return;
+  const u=new SpeechSynthesisUtterance(clean);
+  u.lang=hiRe.test(clean)?"hi-IN":"en-IN";
+  u.rate=1.0;
+  const btn=$("#aiSpeechTgl");
+  if(btn)btn.classList.add("speaking");
+  u.onend=u.onerror=()=>{if(btn)btn.classList.remove("speaking")};
+  window.speechSynthesis.speak(u);
+}
+function stopSpeech(){
+  if(window.speechSynthesis)window.speechSynthesis.cancel();
+  const btn=$("#aiSpeechTgl");
+  if(btn)btn.classList.remove("speaking");
+}
+
+const add=(t,c)=>{
+  const d=document.createElement("div");
+  d.className="aiMsg "+c;
+  if(c=="b"){
+    d.innerHTML=`<div class="aiMsg-body">${rich(t)}</div><button type="button" class="ai-bubble-speak" title="Listen / Read aloud" aria-label="Read aloud">🔊</button>`;
+  } else {
+    d.textContent=t;
+  }
+  M.appendChild(d);
+  M.scrollTop=M.scrollHeight;
+};
+
 $("#aiQ").innerHTML=["Today's workout","My calories","Knee pain kya karu?","Find online doctor","Find online trainer"].map(q=>`<button type="button" class="chip">${q}</button>`).join("");
 const SYM=["I have chest pain","I feel breathless","I feel dizzy","My knee hurts a lot","I have back pain","I have swelling after exercise","My BP or sugar is high"];
 const addH=h=>{const d=document.createElement("div");d.className="aiMsg b hwrap";d.innerHTML=h;M.appendChild(d);M.scrollTop=M.scrollHeight};
 function healthMenu(){add("Tell me what you feel, or tap one. I will suggest the right doctor and trainer. I am not a doctor and this is not a diagnosis.","b");const t=FSHealth.profile(A,P&&P.ws&&P.ws.cat);if(t)addH(FSHealth.card(t,0));else addH(FSHealth.card({lv:"consult",doc:["gp"]},0));const d=document.createElement("div");d.className="aiQ";d.innerHTML=SYM.map(q=>`<button type="button" class="chip">${q}</button>`).join("");M.appendChild(d);M.scrollTop=M.scrollHeight}
-async function ask(q){if(!q.trim())return;add(q,"u");const t=window.FSHealth&&FSHealth.triage(q);if(t){addH(FSHealth.card(t,hiRe.test(q)));if(t.now||t.mind)return}else if(/doctor|trainer|physio|video call|consult/i.test(q)){addH(FSHealth.card(FSHealth.profile(A,P&&P.ws&&P.ws.cat)||{lv:"consult",doc:/trainer/i.test(q)?["physio"]:["gp"]},hiRe.test(q)));return}add("...","b");const r=await reply(q);M.lastChild.innerHTML=rich(r)}
-$("#aiB").onclick=()=>{$("#aiP").hidden=false;if(!M.children.length)add(`Hi ${A.name||"there"}! I can help with your workout, food and posture, and suggest an online doctor or trainer when you need one. Write in English or Hinglish, or tap the mic. I am an AI coach, not a doctor, so please do not share private medical details.`,"b");$("#aiI").focus()};
+function matchEx(q){const l=(window.FSDemo&&FSDemo.names)||["Bodyweight squat","Reverse lunge","Plank","Glute bridge","Incline push-ups (hands on a table)","One-arm dumbbell row"];return l.find(n=>new RegExp(n.replace(/\(.*?\)/g,"").trim().split(" ")[0],"i").test(q))}
+
+async function ask(q, fromMic=false){
+  if(!q.trim())return;
+  stopSpeech();
+  add(q,"u");
+  const t=window.FSHealth&&FSHealth.triage(q);
+  if(t){addH(FSHealth.card(t,hiRe.test(q)));if(t.now||t.mind)return}
+  else if(/doctor|trainer|physio|video call|consult/i.test(q)){addH(FSHealth.card(FSHealth.profile(A,P&&P.ws&&P.ws.cat)||{lv:"consult",doc:/trainer/i.test(q)?["physio"]:["gp"]},hiRe.test(q)));return}
+  add("...","b");
+  const r=await reply(q);
+  const exFound=matchEx(q);
+  let cardHtml="";
+  if(exFound){
+    cardHtml+=`<div class="ai-media-card"><div class="ai-media-info"><strong>🎬 Exercise Video Tutorial</strong><span>${esc(exFound)}</span></div><div class="ai-media-actions"><button type="button" class="camb" data-open-vid="${esc(exFound)}">▶ Play Video</button><button type="button" class="camb" data-open-cam="${esc(exFound)}">📷 Form Check</button></div></div>`;
+  }
+  cardHtml+=`<div class="ai-search-link"><a href="https://www.google.com/search?q=${encodeURIComponent(q+' fitness')}" target="_blank" rel="noopener">🔍 Search Google ➔</a><a href="https://www.youtube.com/results?search_query=${encodeURIComponent(q+' exercise form')}" target="_blank" rel="noopener" style="margin-left:6px">▶ Search YouTube ➔</a></div>`;
+  M.lastChild.innerHTML=`<div class="aiMsg-body">${rich(r)}</div>${cardHtml}<button type="button" class="ai-bubble-speak" title="Listen / Read aloud" aria-label="Read aloud">🔊</button>`;
+  M.scrollTop=M.scrollHeight;
+  if(fromMic || autoVoice){
+    speak(r);
+  }
+}
+
+$("#aiB").onclick=()=>{$("#aiP").hidden=false;if(!M.children.length)add(`Hi ${A.name||"there"}! I can help with your workout, food and posture, and suggest an online doctor or trainer when you need one. Write in English or Hinglish, or tap the mic to speak with me!`,"b");$("#aiI").focus()};
+$("#aiMax").onclick=()=>{const p=$("#aiP");p.classList.toggle("fullscreen");$("#aiMax").textContent=p.classList.contains("fullscreen")?"🗗":"⛶"};
+$("#aiSpeechTgl").onclick=()=>{
+  autoVoice=!autoVoice;
+  if(!autoVoice)stopSpeech();
+  $("#aiSpeechTgl").textContent=autoVoice?"🔊":"🔇";
+  $("#aiSpeechTgl").title=autoVoice?"Voice Responses: ON":"Voice Responses: OFF";
+};
 $("#aiHb").onclick=healthMenu;
 $("#aiLocal").onclick=async()=>{
   if(!FSLocalAI.supported()){add("Free AI needs WebGPU (latest Chrome or Edge on a laptop, or a recent Android Chrome). Offline answers keep working.","b");return}
@@ -53,11 +115,37 @@ $("#aiLocal").onclick=async()=>{
   add("Loading free AI model (about 1 GB, only the first time). Keep this tab open...","b");const d=M.lastChild;
   try{await FSLocalAI.load(p=>{d.textContent="Loading free AI: "+Math.round(p*100)+"%"});d.textContent="Free AI is ready. Ask me anything."}catch(e){d.textContent="Could not load the AI model. Offline answers will still work."}
 };
-$("#aiClr").onclick=()=>{M.innerHTML="";hist.length=0;$("#aiB").onclick()};
+$("#aiClr").onclick=()=>{stopSpeech();M.innerHTML="";hist.length=0;$("#aiB").onclick()};
+
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-$("#aiMic").onclick=()=>{if(!SR){add("Voice input is not supported in this browser. Please type your question.","b");return}const r=new SR(),b=$("#aiMic");r.lang="hi-IN";r.onresult=e=>ask(e.results[0][0].transcript);r.onerror=()=>add("I could not hear you. Please try again or type.","b");r.onend=()=>b.textContent="🎤";b.textContent="…";r.start()};
-M.onclick=e=>{const a=e.target.dataset&&e.target.dataset.ask;if(a)ask(a);else if(e.target.classList.contains("chip"))ask(e.target.textContent)};
-$("#aiX").onclick=()=>$("#aiP").hidden=true;
+$("#aiMic").onclick=()=>{
+  if(!SR){add("Voice input is not supported in this browser. Please type your question.","b");return}
+  stopSpeech();
+  const r=new SR(),b=$("#aiMic");
+  r.lang="hi-IN";
+  b.classList.add("recording");
+  b.textContent="🔴";
+  r.onresult=e=>{b.classList.remove("recording");b.textContent="🎤";ask(e.results[0][0].transcript, true)};
+  r.onerror=()=>{b.classList.remove("recording");b.textContent="🎤";add("I could not hear you. Please try again or type.","b")};
+  r.onend=()=>{b.classList.remove("recording");b.textContent="🎤"};
+  r.start();
+};
+
+M.onclick=e=>{
+  const spk=e.target.closest(".ai-bubble-speak");
+  if(spk){
+    const msg=spk.closest(".aiMsg");
+    if(msg){
+      const txt=msg.querySelector(".aiMsg-body")?msg.querySelector(".aiMsg-body").textContent:msg.textContent;
+      speak(txt);
+    }
+    return;
+  }
+  const ov=e.target.closest("[data-open-vid]");if(ov&&window.FSDemo){FSDemo.open(ov.dataset.openVid);return}
+  const oc=e.target.closest("[data-open-cam]");if(oc&&window.FSCoach){FSCoach.open(oc.dataset.openCam);return}
+  const a=e.target.dataset&&e.target.dataset.ask;if(a)ask(a);else if(e.target.classList.contains("chip"))ask(e.target.textContent)
+};
+$("#aiX").onclick=()=>{stopSpeech();$("#aiP").hidden=true};
 $("#aiQ").onclick=e=>{if(e.target.classList.contains("chip"))ask(e.target.textContent)};
 $("#aiF").onsubmit=e=>{e.preventDefault();const i=$("#aiI");ask(i.value);i.value=""};
 })();
