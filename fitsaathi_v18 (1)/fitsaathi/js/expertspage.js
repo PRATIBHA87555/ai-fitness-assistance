@@ -12,13 +12,43 @@ $("#gr").innerHTML=G.map((g,i)=>`<button class="chip" type="button" data-i="${i}
 function draw(){
   const g=G[gi],X=window.FS_EXPERTS||{},d=tab=="d";
   const L=d?(X.doctors||[]).filter(e=>!g[1]||e.sp.some(s=>g[1].includes(s))):(X.trainers||[]).filter(e=>!g[2]||e.sp.some(s=>g[2].includes(s)||s=="general"));
-  $("#list").innerHTML=L.map(e=>H.ec(e,d?e.sp.map(s=>H.DOC[s]).filter(Boolean).slice(0,2).join(", "):"Online trainer")).join("")||"<p>No listed experts for this concern yet.</p>";
+  const isPro=window.FSPro&&FSPro.isPro(),fee=isPro?239:299;
+  $("#list").innerHTML=L.map((e,idx)=>{
+    const card=H.ec(e,d?e.sp.map(s=>H.DOC[s]).filter(Boolean).slice(0,2).join(", "):"Online trainer");
+    return card.replace("</div></div>",`</div><div class="hbs" style="margin-top:8px"><button type="button" class="hb fs-book-btn" data-name="${e.n.replace(/"/g,"&quot;")}" data-role="${d?"Doctor":"Trainer"}">📅 Book Video Slot · ₹${fee}${isPro?" (Pro 20% off)":""}</button></div></div>`);
+  }).join("")||"<p>No listed experts for this concern yet.</p>";
   $("#near").innerHTML=d?(g[1]||["gp"]).slice(0,3).map(k=>`<a class="hb" target="_blank" rel="noopener" href="${M(H.DOC[k])}">Find ${H.DOC[k]} near me</a>`).join(""):`<a class="hb" target="_blank" rel="noopener" href="${M(g[2]&&g[2][0]=="rehab"?"physiotherapist":"certified fitness trainer")}">Find a trainer near me</a>`;
   $("#tD").setAttribute("aria-pressed",d);$("#tT").setAttribute("aria-pressed",!d);
   document.querySelectorAll("#gr .chip").forEach(b=>b.setAttribute("aria-pressed",+b.dataset.i==gi));
+  renderBookings();
 }
+function renderBookings(){
+  let box=document.getElementById("fsBookingsBox");
+  if(!box){box=document.createElement("div");box.id="fsBookingsBox";$("#near").insertAdjacentElement("afterend",box)}
+  let list=[];try{list=JSON.parse(localStorage.getItem("fs_bookings")||"[]")}catch{}
+  if(!list.length){box.innerHTML="";return}
+  box.innerHTML=`<div class="card" style="margin-top:20px"><h3>Your Scheduled Consultations</h3>${list.map(b=>`<div class="row"><div><strong>${b.expert}</strong><br><small style="color:var(--muted)">${b.slot} · ₹${b.amount}</small></div><span class="tag">${b.status}</span></div>`).join("")}</div>`;
+}
+$("#list").onclick=e=>{
+  const bk=e.target.closest(".fs-book-btn");
+  if(!bk)return;
+  const isPro=window.FSPro&&FSPro.isPro();
+  const planId=isPro?"expert_consult_pro":"expert_consult";
+  const fee=isPro?239:299;
+  const slot=prompt(`Choose preferred slot for ${bk.dataset.name}:`, "Tomorrow, 11:00 AM IST");
+  if(!slot)return;
+  if(window.FSPro){
+    FSPro.startCheckout(planId, ()=>{
+      let list=[];try{list=JSON.parse(localStorage.getItem("fs_bookings")||"[]")}catch{}
+      list.unshift({expert:bk.dataset.name,slot,amount:fee,status:"Confirmed"});
+      try{localStorage.setItem("fs_bookings",JSON.stringify(list))}catch{}
+      renderBookings();
+    });
+  }
+};
 $("#tD").onclick=()=>{tab="d";draw()};$("#tT").onclick=()=>{tab="t";draw()};
 $("#gr").onclick=e=>{const b=e.target.closest(".chip");if(b){gi=+b.dataset.i;draw()}};
 $("#askAi").onclick=()=>$("#aiB").click();
+document.addEventListener("fs-pro-updated",draw);
 draw();
 })();

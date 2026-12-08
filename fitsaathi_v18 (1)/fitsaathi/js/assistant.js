@@ -31,10 +31,24 @@ const ctx=()=>{let L={};try{L=JSON.parse(localStorage.getItem("fs_log")||"{}")}c
 async function reply(q){
   const hi=hiRe.test(q);
   if(window.FSLocalAI){try{if(!FSLocalAI.ready()&&FSLocalAI.wanted())await FSLocalAI.load();if(FSLocalAI.ready()){const t=await FSLocalAI.chat(q,hist.slice(-6),ctx());if(t){hist.push({role:"user",content:q},{role:"assistant",content:t});return t}}}catch(e){}}
-  if(window.FS_AI_URL)try{const c=new AbortController(),t=setTimeout(()=>c.abort(),25000);const r=await fetch(window.FS_AI_URL||"/.netlify/functions/coach",{method:"POST",headers:{"Content-Type":"application/json"},signal:c.signal,body:JSON.stringify({message:q,history:hist.slice(-8),profile:ctx()})});clearTimeout(t);if(r.ok){const j=await r.json();if(j.reply){hist.push({role:"user",content:q},{role:"assistant",content:j.reply});return j.reply}}}catch(e){}
+  const aiUrl=window.FS_AI_URL||(window.FSSync&&FSSync.getConfig().aiEnabled?"/api/coach":"");
+  if(aiUrl)try{
+    const c=new AbortController(),t=setTimeout(()=>c.abort(),25000);
+    const hdr={"Content-Type":"application/json"};
+    const tok=window.FSSync&&FSSync.getToken();if(tok)hdr.Authorization="Bearer "+tok;
+    const r=await fetch(aiUrl,{method:"POST",headers:hdr,signal:c.signal,body:JSON.stringify({message:q,history:hist.slice(-8),profile:ctx()})});
+    clearTimeout(t);
+    if(r.ok){const j=await r.json();if(j.reply){hist.push({role:"user",content:q},{role:"assistant",content:j.reply});return j.reply}}
+  }catch(e){}
   const k=KB.find(x=>x[0].test(q));
   if(!k)return hi?`${nm}main workout, khana, protein, paani, posture aur dard ke sawaalon mein madad kar sakta hoon. Thoda aur detail mein poochhein.`:`${nm}I can help with workouts, food, protein, water, posture and pain. Could you ask in a bit more detail?`;
   return (hi?k[2]:k[1])+(k[0].source.startsWith("chest")?"":" "+(hi?safety.hi:safety.en));
+}
+function updAiQuota(){
+  const sub=document.querySelector(".ai-subtitle");
+  if(!sub)return;
+  if(!window.FSPro){sub.textContent="Coach & Health Guide";return}
+  sub.textContent=FSPro.isPro()?"Pro ✦ Unlimited Voice AI":`Free: ${FSPro.aiRemaining()}/${FSPro.AI_FREE_LIMIT} chats left today`;
 }
 document.body.insertAdjacentHTML("beforeend",`<button id="aiB" class="aiB" aria-label="Open FitSaathi assistant" type="button">Ask AI</button><div id="aiP" class="aiP" hidden role="dialog" aria-label="FitSaathi assistant"><div class="aiH"><div class="aiH-title"><span class="ai-status-dot"></span><div><strong>FitSaathi AI</strong><span class="ai-subtitle">Coach &amp; Health Guide</span></div></div><div class="aiH-actions"><button id="aiSpeechTgl" type="button" class="ai-ico-btn" title="Toggle Voice Response Mode" aria-label="Voice Mode">🔊</button><button id="aiMax" type="button" class="ai-ico-btn" title="Toggle Fullscreen" aria-label="Toggle Fullscreen">⛶</button><button id="aiHb" type="button" class="ai-ico-btn" title="Online Doctors &amp; Trainers" aria-label="Doctors and Trainers">🩺</button><button id="aiLocal" type="button" class="ai-ico-btn" title="Free Browser AI (WebLLM)" aria-label="Free AI">⚡</button><button id="aiClr" type="button" class="ai-ico-btn" title="New chat" aria-label="New chat">↺</button><button id="aiX" type="button" class="ai-ico-btn close" aria-label="Close">×</button></div></div><div id="aiM" class="aiM" aria-live="polite"></div><div class="aiQ" id="aiQ"></div><form id="aiF"><input id="aiI" type="text" placeholder="Ask in English or Hinglish" autocomplete="off"><button type="button" id="aiMic" class="mic" aria-label="Speak your question">🎤</button><button class="btn" type="submit">Send</button></form></div>`);
 const $=s=>document.querySelector(s),M=$("#aiM");
@@ -85,6 +99,13 @@ async function ask(q, fromMic=false){
   const t=window.FSHealth&&FSHealth.triage(q);
   if(t){addH(FSHealth.card(t,hiRe.test(q)));if(t.now||t.mind)return}
   else if(/doctor|trainer|physio|video call|consult/i.test(q)){addH(FSHealth.card(FSHealth.profile(A,P&&P.ws&&P.ws.cat)||{lv:"consult",doc:/trainer/i.test(q)?["physio"]:["gp"]},hiRe.test(q)));return}
+  if(window.FSPro&&!FSPro.recordAiUse()){
+    updAiQuota();
+    addH(`<div class="hcard consult"><b>⚡ Daily free AI limit reached (3/3)</b><p>You're building great momentum! Upgrade to <strong>FitSaathi Pro</strong> for unlimited Hinglish &amp; English Voice AI coaching, all 27 demos, and full Posture AI.</p><div class="hbs"><button type="button" class="btn" id="aiProUnlockBtn" style="padding:8px 16px;font-size:0.85rem">Unlock Pro · ₹149/mo</button></div></div>`);
+    const ub=M.querySelector("#aiProUnlockBtn");if(ub)ub.onclick=()=>FSPro.openUpgrade("ai");
+    return;
+  }
+  updAiQuota();
   add("...","b");
   const r=await reply(q);
   const exFound=matchEx(q);
@@ -100,7 +121,9 @@ async function ask(q, fromMic=false){
   }
 }
 
-$("#aiB").onclick=()=>{$("#aiP").hidden=false;if(!M.children.length)add(`Hi ${A.name||"there"}! I can help with your workout, food and posture, and suggest an online doctor or trainer when you need one. Write in English or Hinglish, or tap the mic to speak with me!`,"b");$("#aiI").focus()};
+$("#aiB").onclick=()=>{$("#aiP").hidden=false;updAiQuota();if(!M.children.length)add(`Hi ${A.name||"there"}! I can help with your workout, food and posture, and suggest an online doctor or trainer when you need one. Write in English or Hinglish, or tap the mic to speak with me!`,"b");$("#aiI").focus()};
+document.addEventListener("fs-pro-updated",updAiQuota);
+document.addEventListener("fs-auth-change",updAiQuota);
 $("#aiMax").onclick=()=>{const p=$("#aiP");p.classList.toggle("fullscreen");$("#aiMax").textContent=p.classList.contains("fullscreen")?"🗗":"⛶"};
 $("#aiSpeechTgl").onclick=()=>{
   autoVoice=!autoVoice;

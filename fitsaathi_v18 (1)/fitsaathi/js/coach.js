@@ -58,6 +58,7 @@ function frame(r){
   x.beginPath();pts.forEach((q,j)=>j?x.lineTo(q.x*c.width,q.y*c.height):x.moveTo(q.x*c.width,q.y*c.height));x.stroke();
 }
 async function open(name){
+  if(window.FSPro&&!FSPro.recordCamUse()){FSPro.openUpgrade("camera");return}
   const k=kind(name);if(!k)return;ui();cur=name;cfg=E[k];if(!$("#vlang")){const vc=$("#voice");vc.checked=true;(vc.closest("label")||vc.parentNode).insertAdjacentHTML("afterend",'<select id="vlang" aria-label="Voice language"><option value="en">English voice</option><option value="hi">Hinglish voice</option></select>');const ct=$(".camtools");if(ct){ct.insertAdjacentHTML("beforeend",'<button type="button" class="camb" id="cFit">Fit screen</button>');$("#cFit").onclick=e=>{const f=$(".camwrap").classList.toggle("fit");e.target.textContent=f?"Fill screen":"Fit screen"}}}st={reps:0,ph:"ext",mn:0,mx:0,ax:0,sc:[],sec:0,t:0};
   $("#cTitle").textContent=cfg.n+" posture check";cfg.lb.forEach((l,i)=>$("#cl"+(i+1)).textContent=l);setS("-","-","-","-");
   tip(cfg.stat?"Face the camera for shoulders, or stand side-on for head position. Whole upper body in view.":"Place your phone or laptop 2 metres away. Stand or lie side-on so your whole body is visible.");

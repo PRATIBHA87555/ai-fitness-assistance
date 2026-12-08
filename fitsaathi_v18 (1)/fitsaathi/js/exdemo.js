@@ -80,16 +80,31 @@
   }
   window.FSDemo = { open, names: NAMES, slug, tk };
   const g = q("#demos");
-    if (g) {
-      const ytId = n => {
-        const m = String((window.FS_YT || {})[n] || "").match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([\w-]{11})|^([\w-]{11})$/);
-        return m ? (m[1] || m[2]) : null;
-      };
+  if (g) {
+    const ytId = n => {
+      const m = String((window.FS_YT || {})[n] || "").match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([\w-]{11})|^([\w-]{11})$/);
+      return m ? (m[1] || m[2]) : null;
+    };
+    const renderCards = () => {
       g.innerHTML = NAMES.map(n => {
         const id = ytId(n);
         const thumb = id ? `https://img.youtube.com/vi/${id}/hqdefault.jpg` : `assets/${slug(n)}.jpg`;
-        return `<button class="card demo" data-n="${n}"><div class="poster"><img src="${thumb}" alt="${n}" loading="lazy" class="demo-thumb" onerror="this.style.display='none'"><span class="play"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></span></div><div class="meta"><h3>${n}</h3><p>Video + camera</p></div></button>`;
+        const locked = window.FSPro && !FSPro.canAccessExercise(n);
+        return `<button class="card demo${locked ? " is-locked" : ""}" data-n="${n}"><div class="poster"><img src="${thumb}" alt="${n}" loading="lazy" class="demo-thumb" onerror="this.style.display='none'">${locked ? '<span class="fs-pro-lock-badge">PRO ✦</span>' : ""}<span class="play"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></span></div><div class="meta"><h3>${n}</h3><p>${locked ? "Pro Demo · Tap to preview" : "Video + camera"}</p></div></button>`;
       }).join("");
-      g.onclick = e => { const b = e.target.closest(".demo"); if (b) open(b.dataset.n) }
-    }
-  }) ();
+    };
+    renderCards();
+    g.onclick = e => {
+      const b = e.target.closest(".demo");
+      if (!b) return;
+      const nm = b.dataset.n;
+      if (window.FSPro && !FSPro.canAccessExercise(nm)) {
+        FSPro.openUpgrade("video", () => open(nm));
+        return;
+      }
+      open(nm);
+    };
+    document.addEventListener("fs-pro-updated", renderCards);
+    document.addEventListener("fs-auth-change", renderCards);
+  }
+})();
