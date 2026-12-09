@@ -29,13 +29,22 @@ async function geocodeCity(city: string) {
   const k = city.trim().toLowerCase();
   if (cityGeoCache.has(k)) return cityGeoCache.get(k)!;
   const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(city)}`;
-  const r = await fetchTimeout(url, { headers: { "User-Agent": "FitSaathi-AI/3.0" } }, 4500);
-  if (!r.ok) return null;
-  const j = await r.json();
-  if (!j || !j[0]) return null;
-  const out = { lat: parseFloat(j[0].lat), lng: parseFloat(j[0].lon), label: j[0].display_name };
-  cityGeoCache.set(k, out);
-  return out;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const r = await fetchTimeout(url, { headers: { "User-Agent": "FitSaathi-AI/3.0" } }, 4500);
+      if (r.ok) {
+        const j = await r.json();
+        if (j && j[0]) {
+          const out = { lat: parseFloat(j[0].lat), lng: parseFloat(j[0].lon), label: j[0].display_name };
+          cityGeoCache.set(k, out);
+          return out;
+        }
+        return null;
+      }
+    } catch {}
+    if (attempt === 0) await new Promise(res => setTimeout(res, 750));
+  }
+  return null;
 }
 
 async function reverseGeocode(lat: number, lng: number) {
@@ -272,15 +281,14 @@ async function queryGeminiGoogleSearch(city: string, lat: number, lng: number, c
   const what = labelMap[category] || labelMap.all;
   const locStr = city ? `${city} (${lat.toFixed(3)}, ${lng.toFixed(3)})` : `coordinates ${lat.toFixed(3)}, ${lng.toFixed(3)}`;
 
-  const prompt = `Find 6 real, well-known ${what} near ${locStr}, India.
-Return ONLY a valid JSON array of objects, no markdown wrapper, with keys:
-[{"name":"Exact clinic/studio name","category":"Physiotherapist|Gym & Fitness Center|Doctor / Clinic|Personal Trainer","address":"Area/locality, City"}]`;
+  const prompt = `Search for 6 real, active ${what} near ${locStr}, India.
+Output each place on its own line in this exact format:
+ITEM: <Exact Business/Clinic Name> | <Area or Street, City>
+Only list real places you found. Do not add intro text or explanations.`;
 
   const mdls = ["gemini-2.5-flash", "gemini-2.0-flash"];
   for (const mdl of mdls) {
     try {
-      const genCfg: any = { maxOutputTokens: 1200, temperature: 0.1 };
-      if (mdl.includes("2.5")) genCfg.thinkingConfig = { thinkingBudget: 0 };
       const r = await fetchTimeout(
         `https://generativelanguage.googleapis.com/v1beta/models/${mdl}:generateContent?key=${encodeURIComponent(key)}`,
         {
@@ -289,33 +297,58 @@ Return ONLY a valid JSON array of objects, no markdown wrapper, with keys:
           body: JSON.stringify({
             contents: [{ role: "user", parts: [{ text: prompt }] }],
             tools: [{ google_search: {} }],
-            generationConfig: genCfg
+            generationConfig: { maxOutputTokens: 1600, temperature: 0.1 }
           })
         },
-        7500
+        9500
       );
       if (!r.ok) continue;
       const j = await r.json();
-      const raw = (((j.candidates || [])[0] || {}).content?.parts || []).map((p: any) => p.text || "").join("").trim();
-      const cleaned = raw.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
-      const arrMatch = cleaned.match(/\[[\s\S]*\]/);
-      if (!arrMatch) continue;
-      const parsed = JSON.parse(arrMatch[0]);
-      if (!Array.isArray(parsed)) continue;
-      const mapped = parsed
-        .filter((x: any) => x && x.name)
-        .filter((x: any) => !(category === "gym" || category === "trainer") || !isHospitalOrClinicText(String(x.name)))
+      const raw = (((j.candidates || [])[0] || {}).content?.parts || []).map((p: any) => p.text || "").join("\n").trim();
+      if (!raw) continue;
+
+      const parsedItems: { name: string; address: string }[] = [];
+
+      // Try JSON array first if present
+      const arrMatch = raw.replace(/^```json\s*/i, "").replace(/```$/i, "").match(/\[[\s\S]*\]/);
+      if (arrMatch) {
+        try {
+          const parsed = JSON.parse(arrMatch[0]);
+          if (Array.isArray(parsed)) {
+            for (const x of parsed) {
+              if (x?.name) parsedItems.push({ name: String(x.name), address: String(x.address || city || "Nearby area") });
+            }
+          }
+        } catch {}
+      }
+
+      // Parse ITEM: lines or numbered/bullet lines ("1. Clinic Name | Area")
+      if (!parsedItems.length) {
+        for (const line of raw.split("\n")) {
+          const clean = line.replace(/\[\d+\]/g, "").replace(/^[-*\d.)\s]+/, "").replace(/^ITEM:\s*/i, "").trim();
+          if (!clean || !clean.includes("|")) continue;
+          const [nm, ...rest] = clean.split("|");
+          const name = nm.replace(/\*\*/g, "").trim();
+          const addr = rest.join(", ").replace(/\*\*/g, "").trim();
+          if (name && name.length >= 3 && name.length <= 90) {
+            parsedItems.push({ name, address: addr || city || "Nearby area" });
+          }
+        }
+      }
+
+      const mapped = parsedItems
+        .filter(x => !(category === "gym" || category === "trainer") || !isHospitalOrClinicText(x.name))
         .slice(0, 8)
-        .map((x: any) => ({
-          name: String(x.name).trim(),
-          category: String(x.category || (category === "physio" ? "Physiotherapist" : category === "gym" ? "Gym & Fitness Center" : "Specialist")),
-          matchTag: category === "physio" ? "Injury & Joint Rehab" : "Verified Google Listing",
-          address: String(x.address || city || "Nearby area"),
+        .map(x => ({
+          name: x.name,
+          category: category === "physio" ? "Physiotherapist" : category === "gym" ? "Gym & Fitness Center" : category === "trainer" ? "Personal Trainer" : "Doctor / Clinic",
+          matchTag: "Verified Google Directory",
+          address: x.address,
           phone: "",
           hours: "",
           website: "",
           distanceKm: null,
-          mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(String(x.name) + " " + (x.address || city || ""))}`
+          mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(x.name + " " + (x.address || city || ""))}`
         }));
       if (mapped.length) return mapped;
     } catch {}
@@ -375,9 +408,17 @@ export async function POST(req: NextRequest) {
   try {
     if ((!Number.isFinite(lat) || !Number.isFinite(lng)) && city) {
       const geo = await geocodeCity(city);
-      if (!geo) return NextResponse.json({ error: "Could not locate that city or pincode. Try another name." }, { status: 404 });
-      lat = geo.lat;
-      lng = geo.lng;
+      if (geo) {
+        lat = geo.lat;
+        lng = geo.lng;
+      } else {
+        const grounded = await queryGeminiGoogleSearch(city, 22.5, 78.9, category);
+        if (!grounded.length) {
+          return NextResponse.json({ error: "Could not locate that city or pincode. Try another nearby landmark or city name." }, { status: 404 });
+        }
+        const aiTip = await getAiGuidance(city, category, conditions, grounded);
+        return NextResponse.json({ city, lat: null, lng: null, source: "Google Directory", aiTip, places: grounded });
+      }
     }
 
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
@@ -390,7 +431,7 @@ export async function POST(req: NextRequest) {
     let source = "Google Places";
     if (!places) {
       places = await queryFreePlaces(lat, lng, category, city);
-      source = places.some((p: any) => p.matchTag === "Verified Google Listing")
+      source = places.some((p: any) => p.matchTag === "Verified Google Directory")
         ? "OpenStreetMap + Google Directory"
         : "OpenStreetMap Live";
     }
