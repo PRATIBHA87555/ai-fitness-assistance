@@ -9,7 +9,8 @@ module.exports = async (req, res) => {
     "subscriptions",
     "experts",
     "expert_bookings",
-    "nearby_searches"
+    "nearby_searches",
+    "meal_logs"
   ];
 
   const dbStatus = {};

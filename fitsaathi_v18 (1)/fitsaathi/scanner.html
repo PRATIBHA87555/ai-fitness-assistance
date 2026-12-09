@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AI Meal &amp; Calorie Photo Scanner – FitSaathi</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#2F80ED">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/features.css">
+<script src="js/theme.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <a class="logo" href="index.html">Fit<b>Saathi</b></a>
+    <div class="nav-r">
+      <a class="h" href="plan.html">My plan</a>
+      <a class="h" href="calculator.html">Calculator</a>
+      <a class="h" href="experts.html">Doctors</a>
+      <a class="btn" href="index.html">Home</a>
+    </div>
+  </nav>
+
+  <section style="padding:20px 0 64px">
+    <div id="foodScannerMount"></div>
+  </section>
+
+  <footer>FitSaathi gives fitness &amp; nutrition estimates, not medical advice or insulin dosing.</footer>
+</div>
+
+<script src="js/toast.js"></script>
+<script src="js/supabase-sync.js"></script>
+<script src="js/monetize.js"></script>
+<script src="js/foodscanner.js"></script>
+<script src="js/assistant.js"></script>
+<script>
+  document.addEventListener("DOMContentLoaded", () => {
+    if (window.FSFoodScanner) FSFoodScanner.render("#foodScannerMount");
+  });
+</script>
+</body>
+</html>

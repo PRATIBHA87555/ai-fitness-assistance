@@ -7,6 +7,7 @@ const ASSETS = [
   "/experts.html",
   "/pricing.html",
   "/calculator.html",
+  "/scanner.html",
   "/css/style.css",
   "/css/features.css",
   "/css/plan.css",

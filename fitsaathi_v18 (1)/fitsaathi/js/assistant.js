@@ -57,6 +57,8 @@ const esc=s=>s.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c])),ric
 
 let autoVoice = true; // Enabled by default for interactive speech
 let cachedVoices = [];
+let ttsRunId = 0;
+let curAudio = null;
 function loadVoices(){if(window.speechSynthesis)cachedVoices=speechSynthesis.getVoices()||[]}
 if(window.speechSynthesis){loadVoices();speechSynthesis.onvoiceschanged=loadVoices}
 function pickVoice(langCode){
@@ -83,12 +85,9 @@ function chunkText(str){
   if(cur)out.push(cur);
   return out.length?out:[str];
 }
-function speak(text){
-  if(!window.speechSynthesis)return;
+function speakBrowserFallback(clean, isHi, runId){
+  if(!window.speechSynthesis||runId!==ttsRunId)return;
   window.speechSynthesis.cancel();
-  const clean=text.replace(/<[^>]*>/g,"").replace(/\*\*(.*?)\*\*/g,"$1").replace(/[#*•]/g,"").replace(/\s+/g," ").trim();
-  if(!clean)return;
-  const isHi=voiceLang==="hi"||(voiceLang==="auto"&&(hiRe.test(clean)||/[\u0900-\u097F]/.test(clean)));
   const lang=isHi?"hi-IN":"en-IN";
   const chosen=pickVoice(lang);
   const btn=$("#aiSpeechTgl");
@@ -99,14 +98,45 @@ function speak(text){
     u.lang=lang;
     if(chosen)u.voice=chosen;
     u.rate=isHi?0.96:1.0;
-    u.pitch=1.0;
     if(idx===chunks.length-1){
-      u.onend=u.onerror=()=>{if(btn)btn.classList.remove("speaking")};
+      u.onend=u.onerror=()=>{if(btn&&runId===ttsRunId)btn.classList.remove("speaking")};
     }
     window.speechSynthesis.speak(u);
   });
 }
+async function speak(text){
+  stopSpeech();
+  const clean=text.replace(/<[^>]*>/g,"").replace(/\*\*(.*?)\*\*/g,"$1").replace(/[#*•]/g,"").replace(/\s+/g," ").trim();
+  if(!clean)return;
+  const runId=++ttsRunId;
+  const isHi=voiceLang==="hi"||(voiceLang==="auto"&&(/[\u0900-\u097F]/.test(clean)||hiRe.test(clean)));
+  const tl=isHi?"hi":"en-IN";
+  const btn=$("#aiSpeechTgl");
+  if(btn)btn.classList.add("speaking");
+
+  // Play crisp neural-quality MP3 via /api/tts sequentially; fallback to browser TTS if offline
+  const chunks=chunkText(clean);
+  try{
+    for(const chunk of chunks){
+      if(runId!==ttsRunId)return;
+      await new Promise((resolve,reject)=>{
+        const a=new Audio(`/api/tts?tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(chunk.slice(0,200))}`);
+        curAudio=a;
+        a.playbackRate=1.02;
+        a.onended=()=>resolve();
+        a.onerror=()=>reject(new Error("tts_err"));
+        const p=a.play();
+        if(p&&p.catch)p.catch(()=>reject(new Error("play_blocked")));
+      });
+    }
+    if(btn&&runId===ttsRunId)btn.classList.remove("speaking");
+  }catch{
+    if(runId===ttsRunId)speakBrowserFallback(clean,isHi,runId);
+  }
+}
 function stopSpeech(){
+  ttsRunId++;
+  if(curAudio){try{curAudio.pause();curAudio.src=""}catch{}curAudio=null}
   if(window.speechSynthesis)window.speechSynthesis.cancel();
   const btn=$("#aiSpeechTgl");
   if(btn)btn.classList.remove("speaking");
@@ -122,22 +152,28 @@ const add=(t,c)=>{
   }
   M.appendChild(d);
   M.scrollTop=M.scrollHeight;
+  return d;
 };
 
 const langLabel=()=>voiceLang==="hi"?"🇮🇳 हिंदी":voiceLang==="en"?"🇬🇧 English":"🌐 Auto";
 $("#aiQ").innerHTML=`<button type="button" class="chip ai-lang-chip" id="aiLangTgl" title="Switch AI Voice Language">${langLabel()}</button>`+["Today's workout","My calories","Knee pain kya karu?","आज का वर्कआउट बताओ","Find online doctor"].map(q=>`<button type="button" class="chip">${q}</button>`).join("");
 const SYM=["I have chest pain","I feel breathless","I feel dizzy","My knee hurts a lot","I have back pain","I have swelling after exercise","My BP or sugar is high"];
-const addH=h=>{const d=document.createElement("div");d.className="aiMsg b hwrap";d.innerHTML=h;M.appendChild(d);M.scrollTop=M.scrollHeight};
+const addH=h=>{const d=document.createElement("div");d.className="aiMsg b hwrap";d.innerHTML=h;M.appendChild(d);M.scrollTop=M.scrollHeight;return d};
 function healthMenu(){add("Tell me what you feel, or tap one. I will suggest the right doctor and trainer. I am not a doctor and this is not a diagnosis.","b");const t=FSHealth.profile(A,P&&P.ws&&P.ws.cat);if(t)addH(FSHealth.card(t,0));else addH(FSHealth.card({lv:"consult",doc:["gp"]},0));const d=document.createElement("div");d.className="aiQ";d.innerHTML=SYM.map(q=>`<button type="button" class="chip">${q}</button>`).join("");M.appendChild(d);M.scrollTop=M.scrollHeight}
 function matchEx(q){const l=(window.FSDemo&&FSDemo.names)||["Bodyweight squat","Reverse lunge","Plank","Glute bridge","Incline push-ups (hands on a table)","One-arm dumbbell row"];return l.find(n=>new RegExp(n.replace(/\(.*?\)/g,"").trim().split(" ")[0],"i").test(q))}
 
+let askLock=0;
 async function ask(q, fromMic=false){
-  if(!q.trim())return;
+  const cleanQ=String(q||"").trim();
+  if(!cleanQ)return;
+  const now=Date.now();
+  if(now-askLock<400)return;
+  askLock=now;
   stopSpeech();
-  add(q,"u");
-  const t=window.FSHealth&&FSHealth.triage(q);
-  if(t){addH(FSHealth.card(t,hiRe.test(q)));if(t.now||t.mind)return}
-  else if(/doctor|trainer|physio|video call|consult/i.test(q)){addH(FSHealth.card(FSHealth.profile(A,P&&P.ws&&P.ws.cat)||{lv:"consult",doc:/trainer/i.test(q)?["physio"]:["gp"]},hiRe.test(q)));return}
+  add(cleanQ,"u");
+  const t=window.FSHealth&&FSHealth.triage(cleanQ);
+  if(t){addH(FSHealth.card(t,hiRe.test(cleanQ)));if(t.now||t.mind)return}
+  else if(/doctor|trainer|physio|video call|consult/i.test(cleanQ)){addH(FSHealth.card(FSHealth.profile(A,P&&P.ws&&P.ws.cat)||{lv:"consult",doc:/trainer/i.test(cleanQ)?["physio"]:["gp"]},hiRe.test(cleanQ)));return}
   if(window.FSPro&&!FSPro.recordAiUse()){
     updAiQuota();
     addH(`<div class="hcard consult"><b>⚡ Daily free AI limit reached (3/3)</b><p>You're building great momentum! Upgrade to <strong>FitSaathi Pro</strong> for unlimited Hinglish &amp; English Voice AI coaching, all 27 demos, and full Posture AI.</p><div class="hbs"><button type="button" class="btn" id="aiProUnlockBtn" style="padding:8px 16px;font-size:0.85rem">Unlock Pro · ₹149/mo</button></div></div>`);
@@ -145,15 +181,15 @@ async function ask(q, fromMic=false){
     return;
   }
   updAiQuota();
-  add("...","b");
-  const r=await reply(q);
-  const exFound=matchEx(q);
+  const botBubble=add("...","b");
+  const r=await reply(cleanQ);
+  const exFound=matchEx(cleanQ);
   let cardHtml="";
   if(exFound){
     cardHtml+=`<div class="ai-media-card"><div class="ai-media-info"><strong>🎬 Exercise Video Tutorial</strong><span>${esc(exFound)}</span></div><div class="ai-media-actions"><button type="button" class="camb" data-open-vid="${esc(exFound)}">▶ Play Video</button><button type="button" class="camb" data-open-cam="${esc(exFound)}">📷 Form Check</button></div></div>`;
   }
-  cardHtml+=`<div class="ai-search-link"><a href="https://www.google.com/search?q=${encodeURIComponent(q+' fitness')}" target="_blank" rel="noopener">🔍 Search Google ➔</a><a href="https://www.youtube.com/results?search_query=${encodeURIComponent(q+' exercise form')}" target="_blank" rel="noopener" style="margin-left:6px">▶ Search YouTube ➔</a></div>`;
-  M.lastChild.innerHTML=`<div class="aiMsg-body">${rich(r)}</div>${cardHtml}<button type="button" class="ai-bubble-speak" title="Listen / Read aloud" aria-label="Read aloud">🔊</button>`;
+  cardHtml+=`<div class="ai-search-link"><a href="https://www.google.com/search?q=${encodeURIComponent(cleanQ+' fitness')}" target="_blank" rel="noopener">🔍 Search Google ➔</a><a href="https://www.youtube.com/results?search_query=${encodeURIComponent(cleanQ+' exercise form')}" target="_blank" rel="noopener" style="margin-left:6px">▶ Search YouTube ➔</a></div>`;
+  botBubble.innerHTML=`<div class="aiMsg-body">${rich(r)}</div>${cardHtml}<button type="button" class="ai-bubble-speak" title="Listen / Read aloud" aria-label="Read aloud">🔊</button>`;
   M.scrollTop=M.scrollHeight;
   if(fromMic || autoVoice){
     speak(r);
@@ -174,28 +210,54 @@ $("#aiHb").onclick=healthMenu;
 $("#aiLocal").onclick=async()=>{
   if(!FSLocalAI.supported()){add("Free AI needs WebGPU (latest Chrome or Edge on a laptop, or a recent Android Chrome). Offline answers keep working.","b");return}
   if(FSLocalAI.ready()){add("Free AI is already on.","b");return}
-  add("Loading free AI model (about 1 GB, only the first time). Keep this tab open...","b");const d=M.lastChild;
+  const d=add("Loading free AI model (about 1 GB, only the first time). Keep this tab open...","b");
   try{await FSLocalAI.load(p=>{d.textContent="Loading free AI: "+Math.round(p*100)+"%"});d.textContent="Free AI is ready. Ask me anything."}catch(e){d.textContent="Could not load the AI model. Offline answers will still work."}
 };
 $("#aiClr").onclick=()=>{stopSpeech();M.innerHTML="";hist.length=0;$("#aiB").onclick()};
 
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let activeRec=null;
 $("#aiMic").onclick=()=>{
   if(!SR){add("Voice input is not supported in this browser. Please type your question.","b");return}
+  const b=$("#aiMic");
+  if(activeRec){
+    try{activeRec.stop()}catch{}
+    activeRec=null;
+    b.classList.remove("recording");b.textContent="🎤";
+    return;
+  }
   stopSpeech();
-  const r=new SR(),b=$("#aiMic");
-  r.lang=voiceLang==="en"?"en-IN":"hi-IN";
+  const r=new SR();
+  activeRec=r;
+  let micSent=false;
+  r.lang=voiceLang==="hi"?"hi-IN":"en-IN";
+  r.continuous=false;
   r.interimResults=false;
+  r.maxAlternatives=1;
   b.classList.add("recording");
   b.textContent="🔴";
   r.onresult=e=>{
+    if(micSent)return;
+    const lastRes=e.results[e.results.length-1];
+    if(!lastRes||lastRes.isFinal===false)return;
+    const spoken=String(lastRes[0]?.transcript||"").trim();
+    if(!spoken)return;
+    micSent=true;
+    activeRec=null;
+    try{r.stop()}catch{}
     b.classList.remove("recording");b.textContent="🎤";
-    const spoken=e.results[0][0].transcript;
     if(voiceLang==="auto"&&/[\u0900-\u097F]/.test(spoken)){voiceLang="hi";try{localStorage.setItem("fs_ai_lang","hi")}catch{}const lb=$("#aiLangTgl");if(lb)lb.textContent=langLabel()}
     ask(spoken, true);
   };
-  r.onerror=()=>{b.classList.remove("recording");b.textContent="🎤";add(voiceLang==="hi"?"माफ़ कीजिए, आवाज़ साफ नहीं आई। कृपया फिर से बोलें या टाइप करें।":"I could not hear you clearly. Please try again or type.","b")};
-  r.onend=()=>{b.classList.remove("recording");b.textContent="🎤"};
+  r.onerror=()=>{
+    activeRec=null;
+    b.classList.remove("recording");b.textContent="🎤";
+    if(!micSent)add(voiceLang==="hi"?"माफ़ कीजिए, आवाज़ साफ नहीं आई। कृपया फिर से बोलें या टाइप करें।":"I could not hear you clearly. Please try again or type.","b");
+  };
+  r.onend=()=>{
+    activeRec=null;
+    b.classList.remove("recording");b.textContent="🎤";
+  };
   r.start();
 };
 

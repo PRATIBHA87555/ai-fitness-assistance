@@ -114,6 +114,7 @@ function result(){
   ${r.notes.length&&!r.dr?`<h3>Health notes</h3>${r.notes.map(n=>`<div class="note">${n}</div>`).join("")}`:""}
   <h3>Workout plan</h3><div class="chips" role="group" aria-label="Choose a day">${tabs}</div><div id="day"></div>
   <h3>Meal plan</h3><p class="lead" style="font-size:.95rem">Pick one option per meal. Portion size should match the calories shown.</p>
+  <div style="margin:10px 0 14px"><a class="btn ghost" href="scanner.html" style="padding:10px 18px;font-size:.88rem">📸 Snap Meal Photo to Check Calories &amp; Safety ➔</a></div>
   ${r.meals.map(m=>`<div class="meal"><strong>${m.s}</strong> <span class="tag">about ${m.k} kcal</span><ul>${m.o.map(x=>`<li>${x}</li>`).join("")}</ul></div>`).join("")}
   <p class="lead" style="font-size:.9rem;margin-top:14px">Drink 2.5 to 3 litres of water a day. BMI is only a rough guide.</p>
   <details class="fs-calc-details" id="planCalcBox"><summary>🔥 Heart Rate Zones, TDEE Macros &amp; Asian BMI Calculator</summary><div id="planCalcMount" style="margin-top:14px"></div></details>

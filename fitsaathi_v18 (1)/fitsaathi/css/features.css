@@ -2191,6 +2191,239 @@ html, body {
   font-weight: 700 !important;
 }
 
+/* --- AI Food Photo Scanner Styles --- */
+.fs-budget-bar {
+  margin: 20px 0;
+  padding: 18px 22px;
+}
+
+.fs-budget-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 16px;
+}
+
+.fs-budget-grid small {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.fs-budget-num {
+  font-family: "Plus Jakarta Sans", sans-serif;
+  font-size: 1.05rem;
+  margin: 4px 0 6px;
+}
+
+.fs-budget-num b {
+  font-size: 1.45rem;
+  color: var(--brand);
+}
+
+.fs-budget-num.over b {
+  color: var(--bad);
+}
+
+.fs-scan-card {
+  padding: 24px;
+}
+
+.fs-scan-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.fs-scan-lbl {
+  font-weight: 700;
+  font-size: 0.92rem;
+  color: var(--ink);
+  display: block;
+}
+
+.fs-slot-chips .chip.active,
+.fs-cond-chips .chip.active {
+  background: var(--brand);
+  color: var(--on-brand);
+  border-color: var(--brand);
+}
+
+.fs-cam-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.fs-cam-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.fs-photo-preview {
+  position: relative;
+  margin-top: 14px;
+  max-width: 340px;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1.5px solid var(--line);
+}
+
+.fs-photo-preview img {
+  display: block;
+  width: 100%;
+  max-height: 240px;
+  object-fit: cover;
+}
+
+.fs-photo-preview .fs-modal-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background: rgba(6, 20, 43, 0.78);
+  color: #fff;
+  border: 0;
+}
+
+.fs-food-desc-row {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+
+.fs-food-desc-row .search {
+  flex: 1;
+  min-width: 210px;
+  max-width: none;
+}
+
+.fs-quick-presets {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.fs-quick-presets small {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.fs-scan-quota {
+  margin-top: 14px;
+}
+
+.fs-scan-result-box {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1.5px solid var(--line);
+}
+
+.fs-scan-verdict {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 16px;
+  border-radius: 16px;
+  border: 1.5px solid var(--line);
+  background: var(--mint);
+}
+
+.fs-scan-verdict.good {
+  border-color: var(--good);
+  background: color-mix(in srgb, var(--good) 12%, var(--card));
+}
+
+.fs-scan-verdict.warn {
+  border-color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 12%, var(--card));
+}
+
+.fs-scan-verdict.bad {
+  border-color: var(--bad);
+  background: color-mix(in srgb, var(--bad) 12%, var(--card));
+}
+
+.fs-scan-verdict small {
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.fs-scan-verdict h4 {
+  margin: 2px 0 0;
+  font-size: 1.1rem;
+}
+
+.fs-scan-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.fs-scan-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+
+.fs-scan-item small {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.fs-scan-item-nums {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.fs-junk-tag {
+  display: inline-block;
+  font-size: 0.65rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(220, 68, 85, 0.16);
+  color: var(--bad);
+  margin-left: 4px;
+}
+
+@media (max-width: 600px) {
+  .fs-scan-card {
+    padding: 16px;
+  }
+  .fs-food-desc-row .search,
+  .fs-food-desc-row .btn,
+  .fs-cam-btn {
+    width: 100%;
+    justify-content: center;
+  }
+  .fs-scan-item {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .fs-scan-item-nums {
+    text-align: left;
+  }
+}
+
+
 
 
 

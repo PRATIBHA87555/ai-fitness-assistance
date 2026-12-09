@@ -20,6 +20,7 @@ addEventListener("DOMContentLoaded",()=>{const nav=document.querySelector("nav")
   const drawer=document.createElement("div");drawer.id="fsMobDrawer";drawer.className="fs-mob-drawer";drawer.hidden=true;
   drawer.innerHTML=`
     <a href="plan.html">📋 Build My Plan</a>
+    <a href="scanner.html">📸 AI Food Photo Scanner</a>
     <a href="calculator.html">🔥 Body Calculator (TDEE, HR, BMI)</a>
     <a href="index.html#nutrition">🥗 Indian Nutrition &amp; Swaps</a>
     <a href="demos.html">🎬 Exercise Videos (27)</a>

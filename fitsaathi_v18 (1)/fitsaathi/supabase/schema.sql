@@ -126,6 +126,22 @@ create table if not exists public.nearby_searches (
   created_at timestamptz not null default now()
 );
 
+-- 9. AI Food Photo & Calorie Logs
+create table if not exists public.meal_logs (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references auth.users(id) on delete cascade,
+  log_date date not null default current_date,
+  meal_slot text not null default 'Meal',
+  meal_title text not null,
+  items jsonb not null default '[]'::jsonb,
+  kcal int not null default 0,
+  protein_g numeric not null default 0,
+  carbs_g numeric not null default 0,
+  fat_g numeric not null default 0,
+  verdict text,
+  created_at timestamptz not null default now()
+);
+
 -- Enable Row-Level Security
 alter table public.profiles enable row level security;
 alter table public.workout_plans enable row level security;
@@ -135,6 +151,7 @@ alter table public.subscriptions enable row level security;
 alter table public.experts enable row level security;
 alter table public.expert_bookings enable row level security;
 alter table public.nearby_searches enable row level security;
+alter table public.meal_logs enable row level security;
 
 -- Policies: Users can read/write only their own rows (drop if re-running)
 drop policy if exists "Users manage own profile" on public.profiles;
@@ -167,4 +184,8 @@ create policy "Users manage own bookings" on public.expert_bookings
 
 drop policy if exists "Users manage own nearby searches" on public.nearby_searches;
 create policy "Users manage own nearby searches" on public.nearby_searches
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+drop policy if exists "Users manage own meal logs" on public.meal_logs;
+create policy "Users manage own meal logs" on public.meal_logs
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
