@@ -27,7 +27,7 @@ const hiRe =
   /[ऀ-ॿ]|\b(kya|kaise|kaisa|kaisi|mujhe|mera|meri|mere|hai|hain|ho|hoga|karu|karo|karein|karna|karni|dard|khana|khane|peene|kitna|kitni|kitne|vajan|wazan|patla|mota|moti|chahiye|batao|bataiye|bataye|samjhao|pet|charbi|subah|shaam|raat|aaj|kal|din|sehat|ghutne|kamar|gardan|kasrat|paani|pani|namaste|bhai|yaar|theek|accha|achha|zyada|kam|bahut|nahi|nhi|haan|han|kahan|kaun|kyu|kyon)\b/i;
 
 // Tiny silent WAV, played inside a tap so later async playback isn't blocked on iOS.
-const SILENT_WAV = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=";
+const SILENT_WAV = "data:audio/wav;base64,UklGRrQBAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YZABAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA";
 
 function splitChunks(clean: string, maxLen: number) {
   const sentences = clean.split(/(?<=[।.!?])\s+/).filter(Boolean);
@@ -126,6 +126,7 @@ export default function AssistantWidget() {
   const [busy, setBusy] = useState(false);
   const [playingVoiceId, setPlayingVoiceId] = useState<number | null>(null);
   const [speakingMsgId, setSpeakingMsgId] = useState<number | null>(null);
+  const [voiceLoading, setVoiceLoading] = useState(false);
 
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -134,6 +135,7 @@ export default function AssistantWidget() {
   const playerRef = useRef<HTMLAudioElement | null>(null);
   const voicePlayerRef = useRef<HTMLAudioElement | null>(null);
   const speakGen = useRef(0);
+  const synthUnlocked = useRef(false);
   const speakAbort = useRef<AbortController | null>(null);
   const neuralDownUntil = useRef(0);
   const mediaRecRef = useRef<MediaRecorder | null>(null);
@@ -230,6 +232,16 @@ export default function AssistantWidget() {
       p.src = SILENT_WAV;
       p.play().catch(() => {});
     } catch {}
+    // iOS also needs the device voice started inside a tap before it can speak later.
+    try {
+      const synth = window.speechSynthesis;
+      if (synth && !synthUnlocked.current) {
+        const u = new SpeechSynthesisUtterance(" ");
+        u.volume = 0;
+        synth.speak(u);
+        synthUnlocked.current = true;
+      }
+    } catch {}
   };
 
   const stopSpeech = useCallback(() => {
@@ -237,6 +249,7 @@ export default function AssistantWidget() {
     speakAbort.current?.abort();
     speakAbort.current = null;
     setSpeakingMsgId(null);
+    setVoiceLoading(false);
     const p = playerRef.current;
     if (p) {
       p.onended = null;
@@ -260,6 +273,8 @@ export default function AssistantWidget() {
       voices.find(v => /-IN/i.test(v.lang) && (voiceKind === "male" ? /male|rishi|hemant|prabhat/i.test(v.name) && !/female/i.test(v.name) : /female|swara|lekha|heera|veena|neerja/i.test(v.name))) ||
       voices.find(v => /-IN/i.test(v.lang)) ||
       voices[0];
+    setVoiceLoading(false);
+    synth.cancel();
     // Long utterances get cut off in Chrome, so queue sentence by sentence.
     const parts = splitChunks(text, 180);
     parts.forEach((part, i) => {
@@ -301,10 +316,18 @@ export default function AssistantWidget() {
     const ac = new AbortController();
     speakAbort.current = ac;
     if (msgId) setSpeakingMsgId(msgId);
+    setVoiceLoading(true);
 
     const tl: "hi" | "en" = voiceLang === "hi" ? "hi" : voiceLang === "en" ? "en" : hiRe.test(clean) ? "hi" : "en";
     const tryNeural = Date.now() > neuralDownUntil.current;
-    const chunks = splitChunks(clean, tryNeural ? 480 : 190);
+    // A short first clip starts speaking in ~3 s; the rest is prepared while it plays.
+    let chunks = splitChunks(clean, tryNeural ? 400 : 190);
+    if (tryNeural) {
+      const firstSplit = splitChunks(clean, 130);
+      const first = firstSplit[0];
+      const rest = clean.slice(clean.indexOf(first) + first.length).trim();
+      chunks = [first, ...(rest ? splitChunks(rest, 400) : [])];
+    }
 
     const load = async (c: string): Promise<string[]> => {
       if (Date.now() > neuralDownUntil.current) {
@@ -322,13 +345,18 @@ export default function AssistantWidget() {
       return clips.map(c2 => c2.url);
     };
 
-    let next: Promise<string[]> = load(chunks[0]);
+    // If the first clip is slow, speak with the device voice instead of leaving the user waiting.
+    let next: Promise<string[]> = Promise.race([
+      load(chunks[0]),
+      new Promise<string[]>((_, rej) => setTimeout(() => rej(new Error("slow")), 7000))
+    ]);
     next.catch(() => {});
     for (let i = 0; i < chunks.length; i++) {
       let urls: string[];
       try {
         urls = await next;
       } catch {
+        ac.abort();
         if (gen === speakGen.current) browserSpeak(chunks.slice(i).join(" "), tl, gen);
         return;
       }
@@ -336,6 +364,7 @@ export default function AssistantWidget() {
         urls.forEach(u => URL.revokeObjectURL(u));
         return;
       }
+      setVoiceLoading(false);
       if (i + 1 < chunks.length) {
         next = load(chunks[i + 1]);
         next.catch(() => {});
@@ -698,18 +727,16 @@ export default function AssistantWidget() {
 
   const hiUI = voiceLang === "hi";
   const suggestions = hiUI
-    ? [savedPlan ? "आज का वर्कआउट क्या है?" : "फिट होना कैसे शुरू करूं?", "घुटने में दर्द है, क्या करूं?", "रात के खाने में क्या खाऊं?", "प्रोटीन कैसे बढ़ाऊं?"]
+    ? [savedPlan ? "आज का वर्कआउट?" : "फिट कैसे शुरू करूं?", "रात में क्या खाऊं?", "घुटने में दर्द"]
     : [
-        savedPlan ? "What's my workout today?" : "How do I start getting fit?",
-        "How much protein have I had today?",
-        "Knee pain kya karu?",
-        "What should I eat for dinner?",
-        "Is my squat form safe for my back?"
+        savedPlan ? "Today's workout?" : "How do I start?",
+        "What's for dinner?",
+        "Protein today?"
       ];
 
   const welcome = hiUI
-    ? `नमस्ते${profile.name ? " " + profile.name : ""}! वर्कआउट, खाना, दर्द या पोस्चर के बारे में कुछ भी पूछिए। बोलकर पूछने के लिए माइक दबाइए।`
-    : `Hi${profile.name ? " " + profile.name : ""}! Ask me anything about your workouts, food, aches or posture. Tap the mic to ask in Hindi or English.`;
+    ? `नमस्ते${profile.name ? " " + profile.name : ""}! क्या पूछना है?`
+    : `Hi${profile.name ? " " + profile.name : ""}! What can I help with?`;
 
   return (
     <>
@@ -868,7 +895,6 @@ export default function AssistantWidget() {
                     <div className={`care-msg ${res.lv}`} role="alert">
                       <strong>{copy[0]}</strong>
                       <span className="small">{copy[1]}</span>
-                      {copy[2] && <span className="small">{copy[2]}</span>}
                       <div className="care-links">
                         {res.now ? (
                           <a className="btn btn-danger btn-sm" href="tel:112">
@@ -926,14 +952,14 @@ export default function AssistantWidget() {
                         <button
                           type="button"
                           className="icon-btn"
-                          aria-label={speaking ? "Stop reading" : "Read aloud"}
+                          aria-label={speaking && voiceLoading ? "Preparing voice, tap to cancel" : speaking ? "Stop reading" : "Read aloud"}
                           title={speaking ? "Stop" : "Listen"}
                           onClick={() => {
                             unlockAudio();
                             speaking ? stopSpeech() : speak(m.text!, m.id);
                           }}
                         >
-                          {speaking ? <Square size={14} /> : <Volume2 size={15} />}
+                          {speaking && voiceLoading ? <span className="spin" aria-hidden="true" style={{ width: 14, height: 14 }} /> : speaking ? <Square size={14} /> : <Volume2 size={15} />}
                         </button>
                       )}
                       {m.matchedExercise && (

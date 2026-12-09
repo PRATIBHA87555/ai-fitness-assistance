@@ -45,7 +45,7 @@ const STEPS: { t: string; sub: string; f: Field[] }[] = [
   },
   {
     t: "Anything we should be careful about?",
-    sub: "Your plan swaps out exercises that load a painful joint or raise blood pressure.",
+    sub: "Optional. Just want to get fit? Pick \"Nothing, I'm healthy\" or tap Next.",
     f: [
       {
         k: "cond",
@@ -60,7 +60,7 @@ const STEPS: { t: string; sub: string; f: Field[] }[] = [
           ["thyroid", "Thyroid"],
           ["asthma", "Asthma"],
           ["dr", "Heart condition, pregnancy or recent surgery"],
-          ["none", "None of these"]
+          ["none", "Nothing, I'm healthy"]
         ]
       },
       { k: "notes", l: "Other injuries or medicines (optional)", type: "text", ph: "e.g. slip disc in 2022, on metformin" }
@@ -145,7 +145,6 @@ export default function PlanPage() {
         if (!(n >= f.min && n <= f.max)) return `${f.l}: enter a number from ${f.min} to ${f.max} ${f.unit}.`;
       }
       if (f.type === "one" && !val) return `Choose your ${f.l.toLowerCase()}.`;
-      if (f.type === "many" && !(Array.isArray(val) && val.length)) return "Pick at least one option, or \"None\".";
     }
     return "";
   }
@@ -157,13 +156,21 @@ export default function PlanPage() {
       return;
     }
     setErr("");
+    // Health and allergy questions are optional: an empty answer means "none".
+    const blanks: Record<string, string[]> = {};
+    for (const f of STEPS[stepIdx].f) {
+      const val = (form as any)[f.k];
+      if (f.type === "many" && !(Array.isArray(val) && val.length)) blanks[f.k] = [f.k === "allergy" ? "x" : "none"];
+    }
+    const filled = { ...form, ...blanks } as ProfileAnswers;
+    if (Object.keys(blanks).length) setForm(filled);
     if (stepIdx < STEPS.length - 1) {
       setStepIdx(i => i + 1);
       window.scrollTo({ top: 0 });
       return;
     }
-    const built = buildPlan(form);
-    updateProfile(form);
+    const built = buildPlan(filled);
+    updateProfile(filled);
     saveBuiltPlan(built);
     setEditing(false);
     setStepIdx(0);

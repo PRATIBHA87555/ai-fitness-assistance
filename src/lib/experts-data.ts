@@ -116,15 +116,15 @@ export function suggestProfileCare(cond?: string[], cat?: string, age?: number |
 
 export const TRIAGE_COPY = {
   en: {
-    now: ["See a doctor right away", "Stop exercising and get checked by a doctor today. Please do not wait."],
-    mind: ["You are not alone", "Please talk to a trusted person and to a doctor or counsellor today. Tele-MANAS 14416 is a free 24x7 helpline."],
-    urgent: ["See a doctor soon", "Pause workouts until a doctor has checked you, ideally within 1 to 2 days. This is not a diagnosis.", "Trainer: after the doctor says OK, start with FitSaathi's AI trainer (light plan). For an injury, work with a physiotherapist."],
-    consult: ["Check with a doctor first", "A doctor can tell you which exercises are safe for you. Until then, keep sessions light and low-impact.", "Trainer: use FitSaathi's AI trainer for a safe plan. For injury, BP, diabetes or heart issues, a physiotherapist or a certified trainer experienced with medical conditions is best, once your doctor agrees."]
+    now: ["See a doctor right away", "Stop exercising and get checked today."],
+    mind: ["You are not alone", "Talk to someone today. Tele-MANAS 14416 is free, 24x7."],
+    urgent: ["See a doctor soon", "Pause workouts until a doctor checks you, within 1 to 2 days.", "Trainer: after the doctor says OK, start with FitSaathi's AI trainer (light plan). For an injury, work with a physiotherapist."],
+    consult: ["Check with a doctor first", "Until then, keep workouts light and low-impact.", "Trainer: use FitSaathi's AI trainer for a safe plan. For injury, BP, diabetes or heart issues, a physiotherapist or a certified trainer experienced with medical conditions is best, once your doctor agrees."]
   },
   hi: {
-    now: ["Abhi doctor ko dikhayein", "Exercise rok dein aur aaj hi doctor se check karayein. Intezaar na karein."],
-    mind: ["Aap akele nahi hain", "Kripya kisi bharose ke insaan se aur aaj hi doctor ya counsellor se baat karein. Tele-MANAS 14416 free 24x7 helpline hai."],
-    urgent: ["Jaldi doctor ko dikhayein", "Doctor ke check karne tak workout rok dein, behtar hai 1 se 2 din mein. Ye diagnosis nahi hai.", "Trainer: doctor ke OK ke baad FitSaathi ke AI trainer ka halka plan shuru karein. Chot ho to physiotherapist ke saath kaam karein."],
-    consult: ["Pehle doctor se poochhein", "Doctor batayenge kaun si exercise aapke liye safe hai. Tab tak halke, low-impact session karein.", "Trainer: safe plan ke liye FitSaathi ka AI trainer use karein. Chot, BP, sugar ya dil ki dikkat mein physiotherapist ya medical conditions jaanne wale certified trainer behtar hain."]
+    now: ["Abhi doctor ko dikhayein", "Exercise rokein, aaj hi check karayein."],
+    mind: ["Aap akele nahi hain", "Aaj kisi se baat karein. Tele-MANAS 14416 free, 24x7."],
+    urgent: ["Jaldi doctor ko dikhayein", "1 se 2 din mein doctor ke check karne tak workout rokein.", "Trainer: doctor ke OK ke baad FitSaathi ke AI trainer ka halka plan shuru karein. Chot ho to physiotherapist ke saath kaam karein."],
+    consult: ["Pehle doctor se poochhein", "Tab tak halke, low-impact workout karein.", "Trainer: safe plan ke liye FitSaathi ka AI trainer use karein. Chot, BP, sugar ya dil ki dikkat mein physiotherapist ya medical conditions jaanne wale certified trainer behtar hain."]
   }
 };
