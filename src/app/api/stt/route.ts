@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 
 const STT_MODELS = [
-  "gemini-2.5-flash",
   "gemini-2.5-flash-lite",
   "gemini-2.0-flash",
+  "gemini-2.5-flash",
   "gemini-2.0-flash-lite"
 ];
 
-async function fetchWithTimeout(url: string, init: RequestInit, ms = 9000) {
+async function fetchWithTimeout(url: string, init: RequestInit, ms = 4800) {
   const c = new AbortController();
   const t = setTimeout(() => c.abort(), ms);
   try {
@@ -70,7 +70,7 @@ export async function POST(req: NextRequest) {
             generationConfig: { maxOutputTokens: 300, temperature: 0.1 }
           })
         },
-        9000
+        4800
       );
 
       if (r.ok) {

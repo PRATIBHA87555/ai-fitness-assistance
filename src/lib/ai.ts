@@ -1,6 +1,6 @@
 const DEFAULT_GEMINI_MODELS = [
-  "gemini-2.5-flash",
   "gemini-2.5-flash-lite",
+  "gemini-2.5-flash",
   "gemini-2.0-flash",
   "gemini-2.0-flash-lite"
 ];
@@ -64,7 +64,7 @@ export async function callChatLLM({
             headers: { "content-type": "application/json" },
             body: JSON.stringify(body)
           },
-          8500
+          4200
         );
         if (r.ok) {
           const j = await r.json();
@@ -75,12 +75,7 @@ export async function callChatLLM({
           if (text) return { ok: true, text, provider: `gemini:${mdl}` };
         }
         if (r.status === 401 || r.status === 403) break;
-        if ((r.status === 429 || r.status >= 500) && i < models.length - 1) {
-          await sleep(250);
-        }
-      } catch {
-        if (i < models.length - 1) await sleep(200);
-      }
+      } catch {}
     }
   }
 
@@ -205,7 +200,7 @@ export async function callVisionJSON({
               }
             })
           },
-          9500
+          4500
         );
         if (r.ok) {
           const j = await r.json();
@@ -216,12 +211,7 @@ export async function callVisionJSON({
           if (text) return { ok: true, text, provider: `gemini:${mdl}` };
         }
         if (r.status === 401 || r.status === 403) break;
-        if ((r.status === 429 || r.status >= 500) && i < models.length - 1) {
-          await sleep(300);
-        }
-      } catch {
-        if (i < models.length - 1) await sleep(200);
-      }
+      } catch {}
     }
   }
 
