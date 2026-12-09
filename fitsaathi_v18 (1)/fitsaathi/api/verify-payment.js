@@ -8,7 +8,7 @@ module.exports = async (req, res) => {
   const plan = PLANS[planId];
   if (!plan) return sendJson(res, 400, { error: "Invalid planId" });
 
-  const keySecret = process.env.RAZORPAY_KEY_SECRET || "";
+  const keySecret = (process.env.RAZORPAY_KEY_SECRET || "").trim();
   const orderId = String(body.razorpay_order_id || "");
   const paymentId = String(body.razorpay_payment_id || "");
   const signature = String(body.razorpay_signature || "");

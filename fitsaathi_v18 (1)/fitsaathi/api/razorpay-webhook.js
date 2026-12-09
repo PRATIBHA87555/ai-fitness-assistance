@@ -3,7 +3,7 @@ const { sendJson, readRawBody, supabaseAdmin, timingSafeEqualHex } = require("./
 
 module.exports = async (req, res) => {
   if (req.method !== "POST") return sendJson(res, 405, { error: "POST only" });
-  const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET || "";
+  const webhookSecret = (process.env.RAZORPAY_WEBHOOK_SECRET || "").trim();
   if (!webhookSecret) return sendJson(res, 500, { error: "RAZORPAY_WEBHOOK_SECRET not configured" });
 
   const rawBody = await readRawBody(req);

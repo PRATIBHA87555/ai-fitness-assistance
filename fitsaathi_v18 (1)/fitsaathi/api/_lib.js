@@ -34,9 +34,9 @@ async function readRawBody(req) {
 
 function getSupabaseEnv() {
   return {
-    url: (process.env.SUPABASE_URL || "").replace(/\/$/, ""),
-    anon: process.env.SUPABASE_ANON_KEY || "",
-    service: process.env.SUPABASE_SERVICE_ROLE_KEY || ""
+    url: (process.env.SUPABASE_URL || "").trim().replace(/\/$/, ""),
+    anon: (process.env.SUPABASE_ANON_KEY || "").trim(),
+    service: (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim()
   };
 }
 

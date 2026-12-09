@@ -119,20 +119,25 @@ async function queryOverpass(lat, lng, category) {
 }
 
 async function getAiGuidance(city, category, conditions, places) {
-  const key = process.env.GEMINI_API_KEY;
+  const key = (process.env.GEMINI_API_KEY || "").trim();
   if (!key) return "";
   try {
     const names = places.slice(0, 5).map(p => `${p.name} (${p.category}, ${p.distanceKm} km)`).join("; ");
     const prompt = `User in ${city || "India"} is searching nearby "${category}". User conditions: ${(conditions || []).join(", ") || "none"}. Real nearby places found: ${names || "none"}. Give a concise 2-sentence practical recommendation on which specialist/gym type to pick and what to ask or look for. Under 55 words.`;
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${process.env.AI_MODEL || "gemini-flash-latest"}:generateContent`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: { maxOutputTokens: 150 }
-      })
-    });
-    if (!r.ok) return "";
+    const models = process.env.AI_MODEL ? [process.env.AI_MODEL.trim()] : ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"];
+    let r;
+    for (const mdl of models) {
+      r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${mdl}:generateContent?key=${encodeURIComponent(key)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: { maxOutputTokens: 150 }
+        })
+      });
+      if (r.ok || (r.status !== 404 && r.status !== 400)) break;
+    }
+    if (!r || !r.ok) return "";
     const j = await r.json();
     return (((j.candidates || [])[0] || {}).content || { parts: [] }).parts.map(p => p.text || "").join(" ").trim();
   } catch {

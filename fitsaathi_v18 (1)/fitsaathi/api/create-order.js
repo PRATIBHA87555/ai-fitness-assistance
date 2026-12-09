@@ -8,8 +8,8 @@ module.exports = async (req, res) => {
   const plan = PLANS[planId];
   if (!plan) return sendJson(res, 400, { error: "Invalid planId" });
 
-  const keyId = process.env.RAZORPAY_KEY_ID || "";
-  const keySecret = process.env.RAZORPAY_KEY_SECRET || "";
+  const keyId = (process.env.RAZORPAY_KEY_ID || "").trim();
+  const keySecret = (process.env.RAZORPAY_KEY_SECRET || "").trim();
 
   // Graceful Sandbox Demo Mode when Razorpay credentials are not yet configured
   if (!keyId || !keySecret) {

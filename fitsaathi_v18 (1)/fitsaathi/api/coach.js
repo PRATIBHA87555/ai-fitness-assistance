@@ -55,33 +55,41 @@ module.exports = async (req, res) => {
   if (h.length && h[h.length - 1].role === "user") h.pop();
 
   const P = process.env;
+  const geminiKey = (P.GEMINI_API_KEY || "").trim();
+  const baseUrl = (P.AI_BASE_URL || "").trim();
+  const aiKey = (P.AI_API_KEY || "").trim();
+  const anthropicKey = (P.ANTHROPIC_API_KEY || "").trim();
   const sys = SYS + "\n\nUser data:\n" + JSON.stringify(b.profile || {}).slice(0, 3500);
   const m = [...h, { role: "user", content: msg }];
 
   try {
     let r, pick;
-    if (P.GEMINI_API_KEY) {
-      r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${P.AI_MODEL || "gemini-flash-latest"}:generateContent`, {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-goog-api-key": P.GEMINI_API_KEY },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: sys }] },
-          contents: m.map(x => ({ role: x.role === "user" ? "user" : "model", parts: [{ text: x.content }] })),
-          generationConfig: { maxOutputTokens: 500 }
-        })
-      });
+    if (geminiKey) {
+      const models = P.AI_MODEL ? [P.AI_MODEL.trim()] : ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"];
+      for (const mdl of models) {
+        r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${mdl}:generateContent?key=${encodeURIComponent(geminiKey)}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: sys }] },
+            contents: m.map(x => ({ role: x.role === "user" ? "user" : "model", parts: [{ text: x.content }] })),
+            generationConfig: { maxOutputTokens: 500 }
+          })
+        });
+        if (r.ok || (r.status !== 404 && r.status !== 400)) break;
+      }
       pick = j => (((j.candidates || [])[0] || {}).content || { parts: [] }).parts.map(p => p.text || "").join("\n");
-    } else if (P.AI_BASE_URL && P.AI_API_KEY) {
-      r = await fetch(P.AI_BASE_URL.replace(/\/$/, "") + "/chat/completions", {
+    } else if (baseUrl && aiKey) {
+      r = await fetch(baseUrl.replace(/\/$/, "") + "/chat/completions", {
         method: "POST",
-        headers: { "content-type": "application/json", authorization: "Bearer " + P.AI_API_KEY },
-        body: JSON.stringify({ model: P.AI_MODEL, messages: [{ role: "system", content: sys }, ...m], max_tokens: 500 })
+        headers: { "content-type": "application/json", authorization: "Bearer " + aiKey },
+        body: JSON.stringify({ model: (P.AI_MODEL || "").trim(), messages: [{ role: "system", content: sys }, ...m], max_tokens: 500 })
       });
       pick = j => ((j.choices || [])[0] || { message: {} }).message.content || "";
-    } else if (P.ANTHROPIC_API_KEY) {
+    } else if (anthropicKey) {
       r = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
-        headers: { "content-type": "application/json", "x-api-key": P.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01" },
+        headers: { "content-type": "application/json", "x-api-key": anthropicKey, "anthropic-version": "2023-06-01" },
         body: JSON.stringify({ model: MODEL, max_tokens: 500, system: sys, messages: m })
       });
       pick = j => (j.content || []).filter(c => c.type === "text").map(c => c.text).join("\n");
@@ -89,10 +97,14 @@ module.exports = async (req, res) => {
       return sendJson(res, 500, { error: "No AI key set" });
     }
 
-    if (!r.ok) return sendJson(res, 502, { error: "AI service error" });
+    if (!r.ok) {
+      let errMsg = `AI service error (${r.status})`;
+      try { const ej = await r.json(); if (ej?.error?.message) errMsg = ej.error.message.slice(0, 140); } catch {}
+      return sendJson(res, 502, { error: errMsg });
+    }
     const text = String(pick(await r.json())).trim();
     return text ? sendJson(res, 200, { reply: text, tier }) : sendJson(res, 502, { error: "Empty reply" });
-  } catch {
-    return sendJson(res, 502, { error: "AI service unreachable" });
+  } catch (err) {
+    return sendJson(res, 502, { error: "AI service unreachable: " + String(err?.message || "network") });
   }
 };
