@@ -1,137 +1,134 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
+import Link from "next/link";
+import { ArrowRight, ScanLine } from "lucide-react";
 import { INDIAN_FOODS, KITCHEN_SWAPS } from "@/lib/nutrition-data";
+
+type SortKey = "pro" | "kcal" | "ratio" | "name";
+
+const FILTERS: [string, string][] = [
+  ["all", "All"],
+  ["veg", "Vegetarian"],
+  ["egg", "Eggs"],
+  ["nonveg", "Non-veg"],
+  ["snack", "Snacks"]
+];
 
 export default function NutritionPage() {
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
-  const [expanded, setExpanded] = useState(false);
-  const INITIAL_LIMIT = 4;
+  const [sort, setSort] = useState<SortKey>("pro");
+  const [dir, setDir] = useState<1 | -1>(-1);
 
-  const filtered = INDIAN_FOODS.filter(f => {
-    const matchCat = filter === "all" || (filter === "pro" && f.pro >= 15) || f.cat === filter;
+  const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const matchQ = !q || f.name.toLowerCase().includes(q) || f.note.toLowerCase().includes(q);
-    return matchCat && matchQ;
-  });
+    const val = (f: (typeof INDIAN_FOODS)[number]) => (sort === "ratio" ? (f.pro * 100) / f.kcal : sort === "name" ? 0 : f[sort]);
+    return INDIAN_FOODS.filter(f => (filter === "all" || f.cat === filter) && (!q || `${f.name} ${f.note} ${f.tag}`.toLowerCase().includes(q))).sort((a, b) =>
+      sort === "name" ? a.name.localeCompare(b.name) * -dir : (val(a) - val(b)) * dir
+    );
+  }, [filter, search, sort, dir]);
 
-  const shown = expanded || search.trim() ? filtered : filtered.slice(0, INITIAL_LIMIT);
+  const maxPro = Math.max(...INDIAN_FOODS.map(f => f.pro));
+
+  const th = (k: SortKey, label: string, num = true) => (
+    <th
+      className={num ? "n" : ""}
+      aria-sort={sort === k ? (dir === -1 ? "descending" : "ascending") : "none"}
+      onClick={() => (sort === k ? setDir(d => (d === 1 ? -1 : 1)) : (setSort(k), setDir(k === "name" ? 1 : -1)))}
+      onKeyDown={e => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          sort === k ? setDir(d => (d === 1 ? -1 : 1)) : (setSort(k), setDir(k === "name" ? 1 : -1));
+        }
+      }}
+      tabIndex={0}
+      scope="col"
+    >
+      {label} {sort === k ? (dir === -1 ? "↓" : "↑") : ""}
+    </th>
+  );
 
   return (
-    <div className="wrap">
-      <section style={{ padding: "32px 0 64px" }}>
-        <div className="fs-food-guide-wrap fs-reveal">
-          <div className="fs-food-guide-header">
-            <span className="eyebrow">Indian Nutrition Intelligence</span>
-            <h2>High-Protein Indian Food &amp; Smart Swaps</h2>
-            <p className="lead">
-              Hitting your protein goals in India is straightforward when you know the numbers. Browse high-protein vegetarian, eggetarian and lean staples.
-            </p>
-          </div>
+    <div className="shell page">
+      <div className="ph">
+        <h1>Protein in Indian food</h1>
+        <p className="lead">Per 100 g, cooked or as eaten. Tap a column to sort. Protein per 100 kcal shows which foods give the most protein for their calories.</p>
+      </div>
 
-          <div className="fs-food-toolbar">
-            <input
-              type="search"
-              className="search fs-food-search"
-              placeholder="Search food, e.g. paneer, soya, dal..."
-              aria-label="Search Indian foods"
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-            />
-            <div className="chips fs-food-filter-chips" role="group" aria-label="Filter food type">
-              {[
-                ["all", "All Foods (15)"],
-                ["pro", "High Protein (≥15g)"],
-                ["veg", "Pure Veg"],
-                ["egg", "Eggs"],
-                ["nonveg", "Non-Veg"],
-                ["snack", "Healthy Snacks"]
-              ].map(([id, label]) => (
-                <button key={id} type="button" className={`chip${filter === id ? " active" : ""}`} onClick={() => setFilter(id)}>
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
+      <div className="spread" style={{ flexWrap: "wrap", gap: 12, marginBottom: 16 }}>
+        <div className="cat-scroller" role="group" aria-label="Food type">
+          {FILTERS.map(([k, l]) => (
+            <button key={k} type="button" className="opt opt-sm" aria-pressed={filter === k} onClick={() => setFilter(k)}>
+              {l}
+            </button>
+          ))}
+        </div>
+        <input className="input" style={{ maxWidth: 280 }} type="search" placeholder="Search, e.g. paneer" aria-label="Search foods" value={search} onChange={e => setSearch(e.target.value)} />
+      </div>
 
-          <div className="fs-food-grid">
-            {shown.length === 0 ? (
-              <div className="card" style={{ gridColumn: "1/-1", textAlign: "center", padding: 32 }}>
-                <p className="lead">No foods found matching &ldquo;{search}&rdquo;. Try soya, paneer, or egg.</p>
-              </div>
-            ) : (
-              shown.map(item => (
-                <div key={item.name} className="card fs-food-item">
-                  <div className="fs-food-item-head">
-                    <span className="fs-food-tag">{item.tag}</span>
-                    <span className={`fs-food-cat-pill cat-${item.cat}`}>{item.cat.toUpperCase()}</span>
+      <div className="data-table-wrap" style={{ marginBottom: 48 }}>
+        <table className="food-table">
+          <thead>
+            <tr>
+              {th("name", "Food", false)}
+              {th("pro", "Protein g")}
+              {th("kcal", "kcal")}
+              {th("ratio", "Protein per 100 kcal")}
+              <th className="n" scope="col">
+                Carbs g
+              </th>
+              <th className="n" scope="col">
+                Fat g
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(f => (
+              <tr key={f.name}>
+                <td>
+                  <div className="fname">
+                    {f.name} <span className="pill">{f.tag}</span>
                   </div>
-                  <h4>{item.name}</h4>
-                  <p className="fs-food-note">{item.note}</p>
-                  <div className="fs-food-macros">
-                    <div className="fs-macro-chip pro">
-                      <b>{item.pro}g</b>
-                      <span>Protein</span>
-                    </div>
-                    <div className="fs-macro-chip">
-                      <b>{item.kcal}</b>
-                      <span>Calories</span>
-                    </div>
-                    <div className="fs-macro-chip">
-                      <b>{item.carb}g</b>
-                      <span>Carbs</span>
-                    </div>
-                    <div className="fs-macro-chip">
-                      <b>{item.fat}g</b>
-                      <span>Fats</span>
-                    </div>
-                  </div>
-                  <div className="fs-food-footer">
-                    <small>per 100g raw portion</small>
-                    <span className="fs-food-eff">{Math.round((item.pro / item.kcal) * 100)}% protein efficiency</span>
-                  </div>
-                </div>
-              ))
+                  <div className="fnote">{f.note}</div>
+                </td>
+                <td className="n">
+                  <span className="pbar" style={{ width: Math.round((f.pro / maxPro) * 48) }} aria-hidden="true" />
+                  {f.pro}
+                </td>
+                <td className="n">{f.kcal}</td>
+                <td className="n">{((f.pro * 100) / f.kcal).toFixed(1)}</td>
+                <td className="n">{f.carb}</td>
+                <td className="n">{f.fat}</td>
+              </tr>
+            ))}
+            {!rows.length && (
+              <tr>
+                <td colSpan={6} className="muted" style={{ textAlign: "center", padding: 28 }}>
+                  No food matches. Try another word.
+                </td>
+              </tr>
             )}
-          </div>
+          </tbody>
+        </table>
+      </div>
 
-          {filtered.length > INITIAL_LIMIT && !search.trim() && (
-            <div className="fs-food-more-wrap" style={{ display: "flex", justifyContent: "center", marginTop: 20 }}>
-              <button
-                type="button"
-                className="btn ghost fs-food-more-btn"
-                style={{ padding: "10px 24px", fontSize: "0.9rem" }}
-                onClick={() => setExpanded(v => !v)}
-              >
-                {expanded ? "Show Less ▴" : `View All ${filtered.length} Foods ▾`}
-              </button>
+      <section aria-labelledby="swap-h">
+        <div className="sec-head spread">
+          <h2 id="swap-h">Easy kitchen swaps</h2>
+          <Link href="/scanner" className="btn btn-quiet btn-sm">
+            <ScanLine size={16} /> Scan your meal
+          </Link>
+        </div>
+        <div className="panel">
+          {KITCHEN_SWAPS.map(s => (
+            <div key={s.bad} className="swap">
+              <span className="from">{s.bad.replace(" · ", ", ")}</span>
+              <ArrowRight size={20} aria-label="swap for" />
+              <span className="to">{s.good.replace(" · ", ", ")}</span>
+              <span className="why">{s.why}</span>
             </div>
-          )}
-
-          <div className="fs-swaps-section">
-            <h3>Smart Indian Kitchen Swaps for Fat Loss &amp; Health</h3>
-            <div className="fs-swaps-grid">
-              {KITCHEN_SWAPS.map(s => (
-                <div key={s.bad} className="card fs-swap-card">
-                  <div className="fs-swap-bad">
-                    <span className="fs-swap-label bad">INSTEAD OF</span>
-                    <p>{s.bad}</p>
-                  </div>
-                  <div className="fs-swap-arrow">&rarr;</div>
-                  <div className="fs-swap-good">
-                    <span className="fs-swap-label good">UPGRADE TO</span>
-                    <p>
-                      <strong>{s.good}</strong>
-                    </p>
-                  </div>
-                  <div className="fs-swap-why">
-                    <small>{s.why}</small>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
+          ))}
         </div>
       </section>
     </div>

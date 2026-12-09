@@ -1,20 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { geminiGenerate } from "@/lib/ai";
 
-const STT_MODELS = [
-  "gemini-2.5-flash",
-  "gemini-2.0-flash",
-  "gemini-2.5-flash-lite"
-];
-
-async function fetchWithTimeout(url: string, init: RequestInit, ms = 6500) {
-  const c = new AbortController();
-  const t = setTimeout(() => c.abort(), ms);
-  try {
-    return await fetch(url, { ...init, signal: c.signal });
-  } finally {
-    clearTimeout(t);
-  }
-}
+const STT_MODELS = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite"];
 
 export async function POST(req: NextRequest) {
   const b = await req.json().catch(() => ({}));
@@ -48,42 +35,31 @@ export async function POST(req: NextRequest) {
         ? "The speaker is likely speaking English. Transcribe in clean English."
         : "The speaker may speak English, Hinglish, or Hindi. Transcribe Hindi in Devanagari and English naturally.";
 
-  const prompt = `Transcribe this user voice note verbatim. ${langHint} Return ONLY the plain spoken transcript text with no surrounding quotes, labels, timestamps, or extra commentary. Never use em-dashes.`;
+  const prompt = `Transcribe this user voice note verbatim. ${langHint} Return ONLY the plain spoken transcript text with no quotes, labels, timestamps, translation or commentary. Keep Hinglish words exactly as spoken. If there is no clear speech, return exactly: NO SPEECH`;
 
-  for (let i = 0; i < STT_MODELS.length; i++) {
-    const mdl = STT_MODELS[i];
+  if (audioBase64.length > 6_000_000) {
+    return NextResponse.json({ error: "Voice note is too long. Keep it under 45 seconds." }, { status: 413 });
+  }
+
+  for (const mdl of STT_MODELS) {
     try {
-      const r = await fetchWithTimeout(
-        `https://generativelanguage.googleapis.com/v1beta/models/${mdl}:generateContent?key=${encodeURIComponent(key)}`,
+      const r = await geminiGenerate(
+        mdl,
         {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [
-              {
-                role: "user",
-                parts: [
-                  { text: prompt },
-                  { inlineData: { mimeType: mimeType || "audio/webm", data: audioBase64 } }
-                ]
-              }
-            ],
-            generationConfig: { maxOutputTokens: 300, temperature: 0.1 }
-          })
+          contents: [
+            {
+              role: "user",
+              parts: [{ text: prompt }, { inlineData: { mimeType: mimeType || "audio/webm", data: audioBase64 } }]
+            }
+          ],
+          generationConfig: { maxOutputTokens: 400, temperature: 0 }
         },
-        6000
+        9000,
+        " "
       );
-
-      if (r.ok) {
-        const j = await r.json();
-        const transcript = (((j.candidates || [])[0] || {}).content?.parts || [])
-          .map((p: any) => p.text || "")
-          .join(" ")
-          .trim()
-          .replace(/—/g, ",");
-        if (transcript) {
-          return NextResponse.json({ transcript, model: mdl });
-        }
+      const transcript = r.text.replace(/^["'\s]+|["'\s]+$/g, "").replace(/\u2014/g, ",").trim();
+      if (transcript && !/^(no speech|\[?silence\]?|inaudible)/i.test(transcript)) {
+        return NextResponse.json({ transcript, model: mdl });
       }
       if (r.status === 401 || r.status === 403) break;
     } catch {

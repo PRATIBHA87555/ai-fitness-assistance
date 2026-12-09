@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAuthenticatedUser, supabaseAdmin } from "@/lib/supabase/server";
-import { callVisionJSON } from "@/lib/ai";
+import { callVisionJSON, istDay } from "@/lib/ai";
 import { estimateMealFromText } from "@/lib/food-estimator";
 
 function parseJsonSafe(raw?: string) {
@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
         method: "POST",
         body: {
           user_id: user.id,
-          log_date: new Date().toISOString().slice(0, 10),
+          log_date: /^\d{4}-\d{2}-\d{2}$/.test(String(b.logDate || "")) ? String(b.logDate) : istDay(),
           meal_slot: String(m.mealSlot || "Meal").slice(0, 40),
           meal_title: String(m.mealTitle || "Scanned Meal").slice(0, 160),
           items: Array.isArray(m.items) ? m.items : [],
@@ -51,6 +51,9 @@ export async function POST(req: NextRequest) {
       mimeType = m[1];
       imageBase64 = m[2];
     }
+  }
+  if (imageBase64.length > 4_000_000) {
+    return NextResponse.json({ error: "That photo is too large. Try a smaller image." }, { status: 413 });
   }
   const mealText = String(b.mealText || "").slice(0, 300).trim();
   const mealSlot = String(b.mealSlot || "Meal").slice(0, 40);
@@ -100,7 +103,8 @@ Return ONLY valid JSON matching this exact schema:
     { "condition": "Condition name (e.g. Type 1 Diabetes / Blood Pressure / Weight Loss)", "level": "good|warn|bad", "advice": "Actionable safe guidance." }
   ],
   "smartUpgrade": "1 practical Indian kitchen swap or portion tweak for this exact plate."
-}`;
+}
+Make sure totals equal the sum of the items (fiber may be estimated). Use numbers, not strings.`;
 
   const out = await callVisionJSON({ prompt, imageBase64: imageBase64 || undefined, mimeType });
   if (out.ok && out.text) {
@@ -108,8 +112,35 @@ Return ONLY valid JSON matching this exact schema:
     if (parsed && parsed.notFood) {
       return NextResponse.json({ error: parsed.error || "No food detected in this photo. Please snap a clearer picture of your plate." }, { status: 400 });
     }
-    if (parsed && parsed.mealTitle && parsed.totals) {
-      return NextResponse.json({ ...parsed, source: out.provider || "Vision AI" });
+    if (parsed && parsed.mealTitle && Array.isArray(parsed.items)) {
+      const items = parsed.items.map((it: any) => ({
+        name: String(it.name || "Item").slice(0, 80),
+        portion: String(it.portion || "1 serving").slice(0, 60),
+        kcal: Math.max(0, Math.round(Number(it.kcal) || 0)),
+        protein_g: +(Number(it.protein_g) || 0).toFixed(1),
+        carbs_g: +(Number(it.carbs_g) || 0).toFixed(1),
+        fat_g: +(Number(it.fat_g) || 0).toFixed(1),
+        gi: ["low", "medium", "high"].includes(it.gi) ? it.gi : "medium",
+        isJunk: Boolean(it.isJunk)
+      }));
+      // Recompute totals from items so the numbers on screen always add up.
+      const sum = (k: string) => +items.reduce((a: number, it: any) => a + Number(it[k] || 0), 0).toFixed(1);
+      const totals = {
+        kcal: Math.round(sum("kcal")),
+        protein_g: sum("protein_g"),
+        carbs_g: sum("carbs_g"),
+        fat_g: sum("fat_g"),
+        fiber_g: +(Number(parsed.totals?.fiber_g) || 0).toFixed(1)
+      };
+      const verdict = ["great", "moderate", "caution"].includes(parsed.verdict) ? parsed.verdict : "moderate";
+      return NextResponse.json({
+        ...parsed,
+        items,
+        totals,
+        verdict,
+        diseaseAlerts: Array.isArray(parsed.diseaseAlerts) ? parsed.diseaseAlerts.slice(0, 5) : [],
+        source: "AI vision"
+      });
     }
   }
 

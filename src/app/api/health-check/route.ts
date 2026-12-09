@@ -3,7 +3,8 @@ import { getRazorpayConfig } from "@/lib/env";
 import { supabaseAdmin } from "@/lib/supabase/server";
 import { callChatLLM } from "@/lib/ai";
 
-export async function GET() {
+export async function GET(req: Request) {
+  const withAi = new URL(req.url).searchParams.get("ai") === "1";
   const tables = [
     "profiles",
     "workout_plans",
@@ -24,10 +25,10 @@ export async function GET() {
     dbStatus[t] = r.ok ? "ok" : `error_${r.status || "no_env"}`;
   }
 
-  const aiTest = await callChatLLM({
-    messages: [{ role: "user", content: "Reply with exactly: OK" }],
-    maxTokens: 10
-  });
+  // The live AI probe costs a model call, so it only runs when explicitly requested.
+  const aiTest = withAi
+    ? await callChatLLM({ messages: [{ role: "user", content: "Reply with exactly: OK" }], maxTokens: 16 })
+    : { ok: false, provider: "not-checked" };
 
   const rzp = getRazorpayConfig();
 
@@ -35,7 +36,7 @@ export async function GET() {
     {
       supabase: dbStatus,
       allTablesReady: Object.values(dbStatus).every(v => v === "ok"),
-      ai: aiTest.ok ? { ok: true, provider: aiTest.provider } : { ok: false, fallbackReady: true },
+      ai: withAi ? (aiTest.ok ? { ok: true, provider: aiTest.provider } : { ok: false, fallbackReady: true }) : { checked: false, hint: "add ?ai=1" },
       razorpayConfigured: rzp.enabled
     },
     { headers: { "Cache-Control": "no-store" } }

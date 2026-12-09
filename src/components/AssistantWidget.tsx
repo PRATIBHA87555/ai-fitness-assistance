@@ -1,10 +1,10 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Maximize2, Minimize2, Mic, Pause, Play, RotateCcw, Send, Square, Stethoscope, Volume2, VolumeX, X } from "lucide-react";
+import { Camera, Maximize2, Mic, Minimize2, Pause, Phone, Play, RotateCcw, Send, Settings2, Sparkles, Square, Video, Volume2, VolumeX, X } from "lucide-react";
 import { useApp } from "@/context/AppContext";
-import { DOC_LABELS, EXPERTS_CATALOG, suggestProfileCare, TriageResult, TRIAGE_COPY, triageSymptom } from "@/lib/experts-data";
+import { TriageResult, TRIAGE_COPY, triageSymptom } from "@/lib/experts-data";
 import { EXERCISE_NAMES } from "@/lib/fitness-engine";
 
 interface ChatItem {
@@ -17,41 +17,77 @@ interface ChatItem {
   query?: string;
   triage?: { res: TriageResult; hi: boolean };
   quotaExceeded?: boolean;
+  failed?: string;
 }
 
-const hiRe =
-  /[\u0900-\u097F]|\b(kya|kaise|kaisa|kaisi|mujhe|mera|meri|mere|hai|hain|ho|hoga|karu|karo|karein|karna|karni|dard|khana|khane|peene|kitna|kitni|kitne|vajan|wazan|patla|mota|moti|chahiye|batao|bataiye|bataye|samjhao|pet|charbi|subah|shaam|raat|aaj|kal|din|sehat|ghutne|kamar|gardan|kasrat|paani|pani|namaste|bhai|yaar|theek|accha|achha|zyada|kam|bahut|nahi|nhi|haan|han|kahan|kaun|kyu|kyon)\b/i;
+type Lang = "auto" | "hi" | "en";
+type VoiceKind = "female" | "male";
 
-function splitChunks(clean: string, maxLen = 170) {
+const hiRe =
+  /[ऀ-ॿ]|\b(kya|kaise|kaisa|kaisi|mujhe|mera|meri|mere|hai|hain|ho|hoga|karu|karo|karein|karna|karni|dard|khana|khane|peene|kitna|kitni|kitne|vajan|wazan|patla|mota|moti|chahiye|batao|bataiye|bataye|samjhao|pet|charbi|subah|shaam|raat|aaj|kal|din|sehat|ghutne|kamar|gardan|kasrat|paani|pani|namaste|bhai|yaar|theek|accha|achha|zyada|kam|bahut|nahi|nhi|haan|han|kahan|kaun|kyu|kyon)\b/i;
+
+// Tiny silent WAV, played inside a tap so later async playback isn't blocked on iOS.
+const SILENT_WAV = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=";
+
+function splitChunks(clean: string, maxLen: number) {
   const sentences = clean.split(/(?<=[।.!?])\s+/).filter(Boolean);
   const chunks: string[] = [];
   let cur = "";
+  const push = (s: string) => {
+    if (s) chunks.push(s);
+  };
   for (const s of sentences) {
-    if ((cur + " " + s).trim().length <= maxLen) cur = (cur + " " + s).trim();
-    else {
-      if (cur) chunks.push(cur);
-      if (s.length > maxLen) {
-        const words = s.split(" ");
-        cur = "";
-        for (const w of words) {
-          if ((cur + " " + w).trim().length <= maxLen) cur = (cur + " " + w).trim();
-          else {
-            if (cur) chunks.push(cur);
-            cur = w;
-          }
-        }
-      } else cur = s;
+    if ((cur + " " + s).trim().length <= maxLen) {
+      cur = (cur + " " + s).trim();
+      continue;
+    }
+    push(cur);
+    if (s.length <= maxLen) {
+      cur = s;
+      continue;
+    }
+    cur = "";
+    for (const w of s.split(" ")) {
+      if ((cur + " " + w).trim().length <= maxLen) cur = (cur + " " + w).trim();
+      else {
+        push(cur);
+        cur = w.slice(0, maxLen);
+      }
     }
   }
-  if (cur) chunks.push(cur);
+  push(cur);
   return chunks;
 }
 
-function formatSec(s: number) {
-  const m = Math.floor(s / 60);
-  const r = s % 60;
-  return `${m}:${String(r).padStart(2, "0")}`;
+const formatSec = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const STOP_WORDS = new Set(["with", "hands", "on", "a", "the", "table", "and", "your", "from", "for", "light", "slow", "arm", "hip"]);
+/** Best exercise mentioned in the question, scored by how many of its key words appear. */
+function matchExercise(q: string): string | undefined {
+  const text = q.toLowerCase();
+  let best: { n: string; score: number } | null = null;
+  for (const n of EXERCISE_NAMES) {
+    const words = n
+      .toLowerCase()
+      .replace(/\(.*?\)/g, "")
+      .split(/[^a-z-]+/)
+      .filter(w => w.length >= 4 && !STOP_WORDS.has(w));
+    if (!words.length) continue;
+    const score = words.reduce((a, w) => a + (new RegExp(`\\b${escapeRe(w.replace(/s$/, ""))}`, "i").test(text) ? 1 : 0), 0);
+    if (score > 0 && (!best || score > best.score || (score === best.score && n.length < best.n.length))) best = { n, score };
+  }
+  return best?.n;
 }
+
+const cleanForSpeech = (text: string) =>
+  String(text || "")
+    .replace(/[*_`#•\[\]]/g, "")
+    .replace(/https?:\/\/\S+/g, "")
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "")
+    .replace(/—/g, ", ")
+    .replace(/\s+/g, " ")
+    .trim();
 
 export default function AssistantWidget() {
   const {
@@ -61,13 +97,17 @@ export default function AssistantWidget() {
     profile,
     savedPlan,
     dailyLogs,
+    mealLogs,
+    todayStr,
     authToken,
     isPro,
     aiRemaining,
     recordAiUse,
     openUpgrade,
     openDemoModal,
-    openCoachModal
+    openCoachModal,
+    pendingPrompt,
+    clearPendingPrompt
   } = useApp();
 
   const storageKey = `fs_chat_v2_${user?.id || "guest"}`;
@@ -75,240 +115,303 @@ export default function AssistantWidget() {
   const [messages, setMessages] = useState<ChatItem[]>([]);
   const [input, setInput] = useState("");
   const [fullscreen, setFullscreen] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [autoVoice, setAutoVoice] = useState(true);
-  const [voiceLang, setVoiceLang] = useState<"auto" | "hi" | "en">("auto");
+  const [voiceLang, setVoiceLang] = useState<Lang>("auto");
+  const [voiceKind, setVoiceKind] = useState<VoiceKind>("female");
   const [recording, setRecording] = useState(false);
   const [recSec, setRecSec] = useState(0);
+  const [levels, setLevels] = useState<number[]>(() => Array(28).fill(0.08));
   const [transcribing, setTranscribing] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [playingVoiceId, setPlayingVoiceId] = useState<number | null>(null);
   const [speakingMsgId, setSpeakingMsgId] = useState<number | null>(null);
 
   const listRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const msgIdRef = useRef(1);
   const histRef = useRef<{ role: "user" | "assistant"; content: string }[]>([]);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const playerRef = useRef<HTMLAudioElement | null>(null);
   const voicePlayerRef = useRef<HTMLAudioElement | null>(null);
+  const speakGen = useRef(0);
+  const speakAbort = useRef<AbortController | null>(null);
+  const neuralDownUntil = useRef(0);
   const mediaRecRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const recTimerRef = useRef<any>(null);
-  const recStartedRef = useRef<number>(0);
+  const recStartedRef = useRef(0);
   const liveSpeechRef = useRef<any>(null);
-  const liveTranscriptRef = useRef<string>("");
+  const liveTranscriptRef = useRef("");
+  const srOnlyRef = useRef(false);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const rafRef = useRef(0);
 
-  // Restore language preference & stored chat + voice notes
+  /* ---------------- preferences & history ---------------- */
+
   useEffect(() => {
     try {
-      const savedLang = localStorage.getItem("fs_ai_lang");
-      if (savedLang === "hi" || savedLang === "en" || savedLang === "auto") setVoiceLang(savedLang);
+      const l = localStorage.getItem("fs_coach_lang") || localStorage.getItem("fs_ai_lang");
+      if (l === "hi" || l === "en" || l === "auto") setVoiceLang(l);
+      const v = localStorage.getItem("fs_coach_voice");
+      if (v === "male" || v === "female") setVoiceKind(v);
+      const a = localStorage.getItem("fs_coach_autovoice");
+      if (a === "0") setAutoVoice(false);
     } catch {}
   }, []);
+
+  const savePref = (k: string, v: string) => {
+    try {
+      localStorage.setItem(k, v);
+    } catch {}
+  };
 
   useEffect(() => {
     try {
       const raw = localStorage.getItem(storageKey);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setMessages(parsed);
-          const maxId = Math.max(...parsed.map((x: any) => Number(x.id || 0)), 1);
-          msgIdRef.current = maxId + 1;
-          histRef.current = parsed
-            .filter((x: any) => (x.who === "u" || x.who === "b") && x.text && x.text !== "...")
-            .slice(-10)
-            .map((x: any) => ({ role: x.who === "u" ? "user" : "assistant", content: x.text }));
-          return;
-        }
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (Array.isArray(parsed) && parsed.length) {
+        setMessages(parsed);
+        msgIdRef.current = Math.max(...parsed.map((x: any) => Number(x.id || 0)), 1) + 1;
+        histRef.current = parsed
+          .filter((x: any) => x.text && x.text !== "...")
+          .slice(-10)
+          .map((x: any) => ({ role: x.who === "u" ? "user" : "assistant", content: x.text }));
+        return;
       }
-      setMessages([]);
-      histRef.current = [];
     } catch {}
+    setMessages([]);
+    histRef.current = [];
   }, [storageKey]);
 
-  // Persist messages including voice notes (keeping payload compact)
   useEffect(() => {
     if (!messages.length) return;
+    const settled = messages.filter(m => m.text !== "...");
     try {
-      const compact = messages.slice(-30).map((m, idx, arr) => {
-        if (m.voiceAudio && idx < arr.length - 8) {
-          const { voiceAudio: _drop, ...rest } = m;
+      const compact = settled.slice(-30).map((m, idx, arr) => {
+        if (m.voiceAudio && idx < arr.length - 6) {
+          const { voiceAudio: _d, ...rest } = m;
           return rest;
         }
         return m;
       });
       localStorage.setItem(storageKey, JSON.stringify(compact));
     } catch {
-      // If quota tight, retry without older audio blobs
       try {
-        const textOnly = messages.slice(-24).map(({ voiceAudio: _drop, ...rest }) => rest);
-        localStorage.setItem(storageKey, JSON.stringify(textOnly));
+        localStorage.setItem(storageKey, JSON.stringify(settled.slice(-24).map(({ voiceAudio: _d, ...rest }) => rest)));
       } catch {}
     }
   }, [messages, storageKey]);
-
-  useEffect(() => {
-    if (aiOpen && messages.length === 0) {
-      setMessages([
-        {
-          id: msgIdRef.current++,
-          who: "b",
-          text: `Hi ${profile.name || "there"}! Ask me about your workout, nutrition, posture, or tap the mic to send a Hindi/English voice note.`
-        }
-      ]);
-    }
-  }, [aiOpen, messages.length, profile.name]);
 
   useEffect(() => {
     if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
   }, [messages, transcribing]);
 
   useEffect(() => {
-    return () => {
-      if (recTimerRef.current) clearInterval(recTimerRef.current);
-      if (streamRef.current) streamRef.current.getTracks().forEach(t => t.stop());
+    if (!aiOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !recording) close();
     };
-  }, []);
+    window.addEventListener("keydown", onKey);
+    const t = setTimeout(() => inputRef.current?.focus(), 120);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aiOpen, recording]);
 
-  const stopSpeech = () => {
-    setSpeakingMsgId(null);
-    if (audioRef.current) {
-      try {
-        audioRef.current.pause();
-        audioRef.current.onended = null;
-        audioRef.current.onerror = null;
-      } catch {}
-      audioRef.current = null;
-    }
-    if (typeof window !== "undefined" && window.speechSynthesis) {
-      window.speechSynthesis.cancel();
-    }
+  /* ---------------- speech output ---------------- */
+
+  const unlockAudio = () => {
+    if (!playerRef.current) playerRef.current = new Audio();
+    const p = playerRef.current;
+    try {
+      p.src = SILENT_WAV;
+      p.play().catch(() => {});
+    } catch {}
   };
 
-  const speak = (text: string, msgId?: number) => {
+  const stopSpeech = useCallback(() => {
+    speakGen.current++;
+    speakAbort.current?.abort();
+    speakAbort.current = null;
+    setSpeakingMsgId(null);
+    const p = playerRef.current;
+    if (p) {
+      p.onended = null;
+      p.onerror = null;
+      try {
+        p.pause();
+      } catch {}
+    }
+    if (typeof window !== "undefined" && window.speechSynthesis) window.speechSynthesis.cancel();
+  }, []);
+
+  const browserSpeak = (text: string, tl: "hi" | "en", gen: number) => {
+    const synth = typeof window !== "undefined" ? window.speechSynthesis : null;
+    if (!synth) {
+      setSpeakingMsgId(null);
+      return;
+    }
+    const want = tl === "hi" ? "hi" : "en";
+    const voices = synth.getVoices().filter(v => v.lang.toLowerCase().startsWith(want));
+    const voice =
+      voices.find(v => /-IN/i.test(v.lang) && (voiceKind === "male" ? /male|rishi|hemant|prabhat/i.test(v.name) && !/female/i.test(v.name) : /female|swara|lekha|heera|veena|neerja/i.test(v.name))) ||
+      voices.find(v => /-IN/i.test(v.lang)) ||
+      voices[0];
+    // Long utterances get cut off in Chrome, so queue sentence by sentence.
+    const parts = splitChunks(text, 180);
+    parts.forEach((part, i) => {
+      const u = new SpeechSynthesisUtterance(part);
+      u.lang = tl === "hi" ? "hi-IN" : "en-IN";
+      if (voice) u.voice = voice;
+      u.rate = 1;
+      if (i === parts.length - 1) u.onend = () => gen === speakGen.current && setSpeakingMsgId(null);
+      synth.speak(u);
+    });
+  };
+
+  const fetchClip = async (q: string, tl: string, engine: "neural" | "basic", signal: AbortSignal) => {
+    const r = await fetch(`/api/tts?tl=${tl}&engine=${engine}&voice=${voiceKind}&q=${encodeURIComponent(q)}`, { signal });
+    if (!r.ok) throw new Error("tts " + r.status);
+    const eng = r.headers.get("X-TTS-Engine") || (engine === "neural" ? "gemini" : "basic");
+    const blob = await r.blob();
+    if (blob.size < 200) throw new Error("tts empty");
+    return { url: URL.createObjectURL(blob), engine: eng };
+  };
+
+  const playUrl = (url: string, gen: number) =>
+    new Promise<boolean>(resolve => {
+      if (gen !== speakGen.current) return resolve(false);
+      if (!playerRef.current) playerRef.current = new Audio();
+      const p = playerRef.current;
+      p.onended = () => resolve(true);
+      p.onerror = () => resolve(false);
+      p.playbackRate = 1;
+      p.src = url;
+      p.play().catch(() => resolve(false));
+    });
+
+  const speak = async (text: string, msgId?: number) => {
     stopSpeech();
-    const clean = String(text || "")
-      .replace(/[*_`#•\[\]]/g, "")
-      .replace(/https?:\/\/\S+/g, "")
-      .replace(/[\u{1F300}-\u{1FAFF}]/gu, "")
-      .replace(/—/g, ",")
-      .replace(/\s+/g, " ")
-      .trim();
+    const clean = cleanForSpeech(text);
     if (!clean) return;
+    const gen = ++speakGen.current;
+    const ac = new AbortController();
+    speakAbort.current = ac;
     if (msgId) setSpeakingMsgId(msgId);
 
-    const tl = voiceLang === "hi" ? "hi" : voiceLang === "en" ? "en" : /[\u0900-\u097F]/.test(clean) || hiRe.test(clean) ? "hi" : "en";
-    const chunks = splitChunks(clean);
-    let idx = 0;
-    const cancelled = false;
-    let preloaded: HTMLAudioElement | null = null;
+    const tl: "hi" | "en" = voiceLang === "hi" ? "hi" : voiceLang === "en" ? "en" : hiRe.test(clean) ? "hi" : "en";
+    const tryNeural = Date.now() > neuralDownUntil.current;
+    const chunks = splitChunks(clean, tryNeural ? 480 : 190);
 
-    const makeAudio = (i: number) => {
-      const a = new Audio(`/api/tts?tl=${tl}&q=${encodeURIComponent(chunks[i])}`);
-      a.playbackRate = 1.18;
-      return a;
+    const load = async (c: string): Promise<string[]> => {
+      if (Date.now() > neuralDownUntil.current) {
+        try {
+          const r = await fetchClip(c, tl, "neural", ac.signal);
+          if (r.engine === "gemini") return [r.url];
+          URL.revokeObjectURL(r.url);
+        } catch (e: any) {
+          if (e?.name === "AbortError") throw e;
+        }
+        neuralDownUntil.current = Date.now() + 60_000;
+      }
+      const parts = splitChunks(c, 190);
+      const clips = await Promise.all(parts.map(p => fetchClip(p, tl, "basic", ac.signal)));
+      return clips.map(c2 => c2.url);
     };
 
-    const nextChunk = () => {
-      if (cancelled || idx >= chunks.length) {
-        audioRef.current = null;
-        setSpeakingMsgId(null);
+    let next: Promise<string[]> = load(chunks[0]);
+    next.catch(() => {});
+    for (let i = 0; i < chunks.length; i++) {
+      let urls: string[];
+      try {
+        urls = await next;
+      } catch {
+        if (gen === speakGen.current) browserSpeak(chunks.slice(i).join(" "), tl, gen);
         return;
       }
-      const a = preloaded || makeAudio(idx);
-      a.playbackRate = 1.18;
-      preloaded = idx + 1 < chunks.length ? makeAudio(idx + 1) : null;
-      if (preloaded) preloaded.preload = "auto";
-      idx++;
-      audioRef.current = a;
-      a.onended = nextChunk;
-      a.onerror = () => {
-        audioRef.current = null;
-        if (typeof window !== "undefined" && window.speechSynthesis) {
-          const u = new SpeechSynthesisUtterance(clean);
-          u.lang = tl === "hi" ? "hi-IN" : "en-IN";
-          u.rate = 1.05;
-          u.onend = () => setSpeakingMsgId(null);
-          window.speechSynthesis.speak(u);
-        } else {
-          setSpeakingMsgId(null);
+      if (gen !== speakGen.current) {
+        urls.forEach(u => URL.revokeObjectURL(u));
+        return;
+      }
+      if (i + 1 < chunks.length) {
+        next = load(chunks[i + 1]);
+        next.catch(() => {});
+      }
+      for (let k = 0; k < urls.length; k++) {
+        const ok = await playUrl(urls[k], gen);
+        URL.revokeObjectURL(urls[k]);
+        if (!ok) {
+          urls.slice(k + 1).forEach(u => URL.revokeObjectURL(u));
+          // Resume from this chunk with the device voice instead of restarting the whole reply.
+          if (gen === speakGen.current) browserSpeak(chunks.slice(i).join(" "), tl, gen);
+          return;
         }
-      };
-      a.play().catch(() => a.onerror?.(new Event("err")));
-    };
-    nextChunk();
+      }
+    }
+    if (gen === speakGen.current) setSpeakingMsgId(null);
   };
 
   const togglePlayVoiceNote = (id: number, dataUrl: string) => {
-    if (playingVoiceId === id) {
-      try {
-        voicePlayerRef.current?.pause();
-      } catch {}
-      setPlayingVoiceId(null);
-      return;
-    }
     try {
       voicePlayerRef.current?.pause();
     } catch {}
+    if (playingVoiceId === id) {
+      setPlayingVoiceId(null);
+      return;
+    }
     const a = new Audio(dataUrl);
     voicePlayerRef.current = a;
     setPlayingVoiceId(id);
-    a.onended = () => setPlayingVoiceId(null);
-    a.onerror = () => setPlayingVoiceId(null);
+    a.onended = a.onerror = () => setPlayingVoiceId(null);
     a.play().catch(() => setPlayingVoiceId(null));
   };
 
-  const matchEx = (q: string) =>
-    EXERCISE_NAMES.find(n => new RegExp(n.replace(/\(.*?\)/g, "").trim().split(" ")[0], "i").test(q));
+  /* ---------------- asking ---------------- */
 
-  async function ask(
-    qRaw: string,
-    fromVoice = false,
-    voiceData?: { audioDataUrl: string; durationSec: number }
-  ) {
+  const push = (m: Omit<ChatItem, "id">) => {
+    const id = msgIdRef.current++;
+    setMessages(prev => [...prev, { ...m, id } as ChatItem]);
+    return id;
+  };
+
+  async function ask(qRaw: string, fromVoice = false, voiceData?: { audioDataUrl: string; durationSec: number }, retryOf?: number) {
     const cleanQ = qRaw.trim();
-    if (!cleanQ) return;
+    if (!cleanQ || busy) return;
     stopSpeech();
 
-    const userMsg: ChatItem = {
-      id: msgIdRef.current++,
-      who: "u",
-      text: cleanQ,
-      voiceAudio: voiceData?.audioDataUrl,
-      voiceDurationSec: voiceData?.durationSec
-    };
-    setMessages(prev => [...prev, userMsg]);
+    if (retryOf) setMessages(prev => prev.filter(m => m.id !== retryOf));
+    else push({ who: "u", text: cleanQ, voiceAudio: voiceData?.audioDataUrl, voiceDurationSec: voiceData?.durationSec });
 
     const tri = triageSymptom(cleanQ);
     if (tri) {
-      setMessages(prev => [...prev, { id: msgIdRef.current++, who: "b", triage: { res: tri, hi: hiRe.test(cleanQ) } }]);
+      push({ who: "b", triage: { res: tri, hi: hiRe.test(cleanQ) } });
       if (tri.now || tri.mind) return;
-    } else if (/doctor|trainer|physio|video call|consult/i.test(cleanQ)) {
-      const pCare = suggestProfileCare(profile.cond, savedPlan?.ws?.cat, profile.age) || {
-        lv: "consult",
-        doc: /trainer/i.test(cleanQ) ? ["physio"] : ["gp"]
-      };
-      setMessages(prev => [...prev, { id: msgIdRef.current++, who: "b", triage: { res: pCare, hi: hiRe.test(cleanQ) } }]);
-      return;
     }
 
     if (!recordAiUse()) {
-      setMessages(prev => [...prev, { id: msgIdRef.current++, who: "b", quotaExceeded: true }]);
+      push({ who: "b", quotaExceeded: true });
       return;
     }
 
-    const botId = msgIdRef.current++;
-    setMessages(prev => [...prev, { id: botId, who: "b", text: "..." }]);
-
+    const botId = push({ who: "b", text: "..." });
+    setBusy(true);
     let replyText = "";
+    let failure = "";
     try {
       const hdr: Record<string, string> = { "Content-Type": "application/json" };
       if (authToken) hdr.Authorization = "Bearer " + authToken;
+      const todayMeals = mealLogs[todayStr] || [];
       const r = await fetch("/api/coach", {
         method: "POST",
         headers: hdr,
         body: JSON.stringify({
           message: cleanQ,
           history: histRef.current.slice(-8),
+          fromVoice,
+          voiceLang,
           profile: {
             name: profile.name,
             goal: profile.goal,
@@ -322,48 +425,80 @@ export default function AssistantWidget() {
             activity: profile.activity,
             conditions: profile.cond || [],
             diet: profile.diet,
-            plan: savedPlan ? { kcal: savedPlan.kcal, protein: savedPlan.pro, week: savedPlan.wk } : null,
+            today: {
+              date: todayStr,
+              eatenKcal: todayMeals.reduce((a, m) => a + Number(m.totals?.kcal || 0), 0),
+              eatenProtein: Math.round(todayMeals.reduce((a, m) => a + Number(m.totals?.protein_g || 0), 0)),
+              meals: todayMeals.map(m => m.mealTitle).slice(0, 6)
+            },
             recentWorkouts: Object.keys(dailyLogs)
               .sort()
               .slice(-7)
-              .map(k => ({
-                date: k,
-                done: Object.keys(dailyLogs[k]?.x || {}),
-                kcal: Object.values(dailyLogs[k]?.x || {}).reduce((a, b) => a + b, 0)
-              }))
-          },
-          voiceLang
+              .map(k => ({ date: k, done: Object.keys(dailyLogs[k]?.x || {}), kcal: Object.values(dailyLogs[k]?.x || {}).reduce((a, b) => a + b, 0) })),
+            plan: savedPlan ? { kcal: savedPlan.kcal, protein: savedPlan.pro, week: savedPlan.wk } : null
+          }
         })
       });
-      const j = await r.json();
-      if (r.ok && j.reply) replyText = String(j.reply).replace(/—/g, ",");
-    } catch {}
+      const j = await r.json().catch(() => ({}));
+      if (r.status === 429 || j.quotaExceeded) {
+        setMessages(prev => prev.map(m => (m.id === botId ? { id: botId, who: "b", quotaExceeded: true } : m)));
+        return;
+      }
+      if (r.ok && j.reply) replyText = String(j.reply).replace(/—/g, ", ");
+      else failure = j.error || "The coach didn't answer. Try again in a moment.";
+    } catch {
+      failure = "You seem to be offline. Check your connection and try again.";
+    } finally {
+      setBusy(false);
+    }
 
     if (!replyText) {
-      replyText = "I can help with workouts, Indian nutrition, posture form checks, and recovery. Could you ask with a little more detail?";
+      setMessages(prev => prev.map(m => (m.id === botId ? { id: botId, who: "b", text: failure, failed: cleanQ } : m)));
+      return;
     }
 
     histRef.current.push({ role: "user", content: cleanQ }, { role: "assistant", content: replyText });
-    const exFound = matchEx(cleanQ);
-    setMessages(prev =>
-      prev.map(m => (m.id === botId ? { ...m, text: replyText, matchedExercise: exFound, query: cleanQ } : m))
-    );
-
+    const exFound = matchExercise(cleanQ);
+    setMessages(prev => prev.map(m => (m.id === botId ? { ...m, text: replyText, matchedExercise: exFound, query: cleanQ } : m)));
     if (fromVoice || autoVoice) speak(replyText, botId);
   }
 
+  // Prompts sent from elsewhere in the app ("Ask coach about this meal").
+  useEffect(() => {
+    if (!aiOpen || !pendingPrompt) return;
+    const p = pendingPrompt;
+    clearPendingPrompt();
+    ask(p);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aiOpen, pendingPrompt]);
+
+  /* ---------------- recording ---------------- */
+
+  function stopMeter() {
+    cancelAnimationFrame(rafRef.current);
+    try {
+      audioCtxRef.current?.close();
+    } catch {}
+    audioCtxRef.current = null;
+    setLevels(Array(28).fill(0.08));
+  }
+
   function cleanupRecorder(cancelOnly = false) {
-    if (recTimerRef.current) {
-      clearInterval(recTimerRef.current);
-      recTimerRef.current = null;
-    }
+    if (recTimerRef.current) clearInterval(recTimerRef.current);
+    recTimerRef.current = null;
     setRecording(false);
     setRecSec(0);
+    stopMeter();
     if (liveSpeechRef.current) {
-      try {
-        liveSpeechRef.current.stop();
-      } catch {}
+      const sr = liveSpeechRef.current;
       liveSpeechRef.current = null;
+      if (cancelOnly) {
+        sr.onresult = null;
+        sr.onend = null;
+      }
+      try {
+        cancelOnly ? sr.abort() : sr.stop();
+      } catch {}
     }
     if (cancelOnly && mediaRecRef.current) {
       mediaRecRef.current.onstop = null;
@@ -371,36 +506,69 @@ export default function AssistantWidget() {
         if (mediaRecRef.current.state !== "inactive") mediaRecRef.current.stop();
       } catch {}
     }
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach(t => t.stop());
-      streamRef.current = null;
-    }
+    streamRef.current?.getTracks().forEach(t => t.stop());
+    streamRef.current = null;
   }
 
-  async function startVoiceNoteRecording() {
-    stopSpeech();
-    liveTranscriptRef.current = "";
+  useEffect(() => () => cleanupRecorder(true), []); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // Check MediaRecorder support for true audio recording + Gemini STT
+  function startMeter(stream: MediaStream) {
+    try {
+      const Ctx = (window as any).AudioContext || (window as any).webkitAudioContext;
+      if (!Ctx) return;
+      const ctx: AudioContext = new Ctx();
+      audioCtxRef.current = ctx;
+      const src = ctx.createMediaStreamSource(stream);
+      const an = ctx.createAnalyser();
+      an.fftSize = 256;
+      src.connect(an);
+      const buf = new Uint8Array(an.fftSize);
+      const hist: number[] = Array(28).fill(0.08);
+      let last = 0;
+      const tick = (t: number) => {
+        rafRef.current = requestAnimationFrame(tick);
+        if (t - last < 70) return;
+        last = t;
+        an.getByteTimeDomainData(buf);
+        let sum = 0;
+        for (let i = 0; i < buf.length; i++) {
+          const v = (buf[i] - 128) / 128;
+          sum += v * v;
+        }
+        const rms = Math.min(1, Math.sqrt(sum / buf.length) * 4);
+        hist.shift();
+        hist.push(Math.max(0.08, rms));
+        setLevels([...hist]);
+      };
+      rafRef.current = requestAnimationFrame(tick);
+    } catch {}
+  }
+
+  async function startRecording() {
+    stopSpeech();
+    unlockAudio();
+    liveTranscriptRef.current = "";
+    srOnlyRef.current = false;
+    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    const srLang = voiceLang === "hi" ? "hi-IN" : "en-IN";
+
     if (typeof MediaRecorder !== "undefined" && navigator.mediaDevices?.getUserMedia) {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
         streamRef.current = stream;
+        startMeter(stream);
 
-        // Run browser Web Speech Recognition silently in parallel as instant local backup transcript
-        const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+        // Device speech recognition runs alongside as an instant backup transcript.
         if (SR) {
           try {
             const sr = new SR();
             liveSpeechRef.current = sr;
-            sr.lang = voiceLang === "hi" ? "hi-IN" : "en-IN";
+            sr.lang = srLang;
             sr.continuous = true;
             sr.interimResults = true;
             sr.onresult = (ev: any) => {
               let full = "";
-              for (let k = 0; k < ev.results.length; k++) {
-                full += (ev.results[k][0]?.transcript || "") + " ";
-              }
+              for (let k = 0; k < ev.results.length; k++) full += (ev.results[k][0]?.transcript || "") + " ";
               liveTranscriptRef.current = full.trim();
             };
             sr.onerror = () => {};
@@ -408,216 +576,281 @@ export default function AssistantWidget() {
           } catch {}
         }
 
-        const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
-          ? "audio/webm;codecs=opus"
-          : MediaRecorder.isTypeSupported("audio/webm")
-            ? "audio/webm"
-            : MediaRecorder.isTypeSupported("audio/mp4")
-              ? "audio/mp4"
-              : "";
-
+        const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"].find(m => MediaRecorder.isTypeSupported(m)) || "";
         const recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
         mediaRecRef.current = recorder;
         chunksRef.current = [];
         recStartedRef.current = Date.now();
-
         recorder.ondataavailable = e => {
           if (e.data && e.data.size > 0) chunksRef.current.push(e.data);
         };
-
-        recorder.onstop = async () => {
+        recorder.onstop = () => {
           const elapsed = Math.max(1, Math.round((Date.now() - recStartedRef.current) / 1000));
-          const blob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
-          const backupTranscript = liveTranscriptRef.current.trim();
+          const type = (recorder.mimeType || "audio/webm").split(";")[0];
+          const blob = new Blob(chunksRef.current, { type });
           cleanupRecorder(false);
-          if (blob.size < 250) return;
-
-          const reader = new FileReader();
-          reader.onloadend = async () => {
-            const dataUrl = String(reader.result || "");
-            if (!dataUrl) return;
-            setTranscribing(true);
-            try {
-              const r = await fetch("/api/stt", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  audioBase64: dataUrl,
-                  mimeType: (recorder.mimeType || "audio/webm").split(";")[0],
-                  language: voiceLang
-                })
-              });
-              const j = await r.json();
-              const finalTranscript = (r.ok && j.transcript) ? j.transcript : backupTranscript;
-              if (finalTranscript) {
-                await ask(finalTranscript, true, { audioDataUrl: dataUrl, durationSec: elapsed });
-              } else {
-                setMessages(prev => [
-                  ...prev,
-                  {
-                    id: msgIdRef.current++,
-                    who: "b",
-                    text: j.error || "Could not transcribe that voice note cleanly. Please try speaking closer to the mic or type below."
-                  }
-                ]);
-              }
-            } catch {
-              if (backupTranscript) {
-                await ask(backupTranscript, true, { audioDataUrl: dataUrl, durationSec: elapsed });
-              } else {
-                setMessages(prev => [
-                  ...prev,
-                  { id: msgIdRef.current++, who: "b", text: "Voice upload paused. Please check your connection and try again." }
-                ]);
-              }
-            } finally {
-              setTranscribing(false);
-            }
-          };
-          reader.readAsDataURL(blob);
+          // Give the backup recogniser a moment to deliver its last result.
+          setTimeout(() => sendRecording(blob, type, elapsed), 250);
         };
-
         recorder.start(250);
         setRecording(true);
         setRecSec(0);
         recTimerRef.current = setInterval(() => {
           const secs = Math.floor((Date.now() - recStartedRef.current) / 1000);
           setRecSec(secs);
-          if (secs >= 45 && mediaRecRef.current && mediaRecRef.current.state !== "inactive") {
-            mediaRecRef.current.stop();
-          }
+          if (secs >= 60 && mediaRecRef.current?.state === "recording") mediaRecRef.current.stop();
         }, 250);
         return;
-      } catch {
-        // Fallback below if MediaRecorder permission denied or unavailable
+      } catch (e: any) {
+        streamRef.current?.getTracks().forEach(t => t.stop());
+        streamRef.current = null;
+        stopMeter();
+        if (e?.name === "NotAllowedError") {
+          push({ who: "b", text: "Microphone access is blocked. Allow it in your browser's site settings, or type your question." });
+          return;
+        }
       }
     }
 
-    // Fallback: browser Web Speech API
-    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    // No MediaRecorder: device speech recognition only, still stoppable.
     if (!SR) {
-      setMessages(prev => [
-        ...prev,
-        { id: msgIdRef.current++, who: "b", text: "Microphone permission is blocked or unsupported in this browser." }
-      ]);
+      push({ who: "b", text: "This browser can't record voice. Type your question instead." });
       return;
     }
-    const r = new SR();
-    r.lang = voiceLang === "hi" ? "hi-IN" : "en-IN";
-    r.interimResults = false;
-    setRecording(true);
-    r.onresult = (e: any) => {
-      const txt = e.results?.[0]?.[0]?.transcript || "";
-      setRecording(false);
-      if (txt.trim()) ask(txt.trim(), true);
+    const sr = new SR();
+    liveSpeechRef.current = sr;
+    srOnlyRef.current = true;
+    sr.lang = srLang;
+    sr.continuous = true;
+    sr.interimResults = true;
+    sr.onresult = (ev: any) => {
+      let full = "";
+      for (let k = 0; k < ev.results.length; k++) full += (ev.results[k][0]?.transcript || "") + " ";
+      liveTranscriptRef.current = full.trim();
     };
-    r.onerror = () => setRecording(false);
-    r.onend = () => setRecording(false);
-    r.start();
-  }
-
-  function stopAndSendVoiceNote() {
-    if (mediaRecRef.current && mediaRecRef.current.state !== "inactive") {
-      mediaRecRef.current.stop();
-    } else {
+    sr.onerror = () => {};
+    sr.onend = () => {
+      const txt = liveTranscriptRef.current.trim();
+      cleanupRecorder(false);
+      if (txt) ask(txt, true);
+    };
+    recStartedRef.current = Date.now();
+    setRecording(true);
+    recTimerRef.current = setInterval(() => setRecSec(Math.floor((Date.now() - recStartedRef.current) / 1000)), 250);
+    try {
+      sr.start();
+    } catch {
       cleanupRecorder(true);
     }
   }
 
-  const cycleLang = () => {
-    const next = voiceLang === "auto" ? "hi" : voiceLang === "hi" ? "en" : "auto";
-    setVoiceLang(next);
+  async function sendRecording(blob: Blob, type: string, elapsed: number) {
+    const backup = liveTranscriptRef.current.trim();
+    if (blob.size < 600 && !backup) return;
+    const dataUrl: string = await new Promise(res => {
+      const fr = new FileReader();
+      fr.onloadend = () => res(String(fr.result || ""));
+      fr.readAsDataURL(blob);
+    });
+    setTranscribing(true);
+    let transcript = "";
+    let err = "";
     try {
-      localStorage.setItem("fs_ai_lang", next);
+      const r = await fetch("/api/stt", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ audioBase64: dataUrl, mimeType: type, language: voiceLang })
+      });
+      const j = await r.json().catch(() => ({}));
+      transcript = r.ok && j.transcript ? String(j.transcript) : "";
+      if (!transcript) err = j.error || "";
     } catch {}
-  };
+    setTranscribing(false);
+    const finalText = transcript || backup;
+    if (finalText) ask(finalText, true, { audioDataUrl: dataUrl, durationSec: elapsed });
+    else push({ who: "b", text: err || "I couldn't hear that clearly. Hold the phone closer and try again, or type below." });
+  }
 
-  const langLabel = voiceLang === "hi" ? "Language: हिंदी" : voiceLang === "en" ? "Language: English" : "Language: Auto";
+  function stopAndSend() {
+    if (srOnlyRef.current && liveSpeechRef.current) {
+      try {
+        liveSpeechRef.current.stop();
+      } catch {}
+      return;
+    }
+    if (mediaRecRef.current && mediaRecRef.current.state !== "inactive") mediaRecRef.current.stop();
+    else cleanupRecorder(true);
+  }
+
+  /* ---------------- ui helpers ---------------- */
+
+  function close() {
+    stopSpeech();
+    if (recording) cleanupRecorder(true);
+    setAiOpen(false);
+    setShowSettings(false);
+  }
+
+  function setLang(l: Lang) {
+    setVoiceLang(l);
+    savePref("fs_coach_lang", l);
+  }
+
+  const hiUI = voiceLang === "hi";
+  const suggestions = hiUI
+    ? [savedPlan ? "आज का वर्कआउट क्या है?" : "फिट होना कैसे शुरू करूं?", "घुटने में दर्द है, क्या करूं?", "रात के खाने में क्या खाऊं?", "प्रोटीन कैसे बढ़ाऊं?"]
+    : [
+        savedPlan ? "What's my workout today?" : "How do I start getting fit?",
+        "How much protein have I had today?",
+        "Knee pain kya karu?",
+        "What should I eat for dinner?",
+        "Is my squat form safe for my back?"
+      ];
+
+  const welcome = hiUI
+    ? `नमस्ते${profile.name ? " " + profile.name : ""}! वर्कआउट, खाना, दर्द या पोस्चर के बारे में कुछ भी पूछिए। बोलकर पूछने के लिए माइक दबाइए।`
+    : `Hi${profile.name ? " " + profile.name : ""}! Ask me anything about your workouts, food, aches or posture. Tap the mic to ask in Hindi or English.`;
 
   return (
     <>
-      <button id="aiB" className="aiB" type="button" aria-label="Open FitSaathi assistant" onClick={() => setAiOpen(true)}>
-        Ask AI
-      </button>
+      {!aiOpen && (
+        <button
+          className="coach-fab"
+          type="button"
+          aria-label="Open the FitSaathi coach"
+          onClick={() => {
+            unlockAudio();
+            setAiOpen(true);
+          }}
+        >
+          <span className="fab-ico">
+            <Sparkles size={20} />
+          </span>
+          Ask coach
+        </button>
+      )}
 
       {aiOpen && (
-        <div id="aiP" className={`aiP fs-chat-modern${fullscreen ? " fullscreen" : ""}`} role="dialog" aria-label="FitSaathi assistant">
-          <div className="aiH">
-            <div className="aiH-title">
-              <span className="ai-status-dot" />
-              <div>
+        <section className={`coach${fullscreen ? " full" : ""}`} role="dialog" aria-modal="false" aria-label="FitSaathi coach">
+          <header className="coach-head">
+            <div className="coach-id">
+              <span className="coach-av">
+                <Sparkles size={19} />
+              </span>
+              <div style={{ minWidth: 0 }}>
                 <strong>FitSaathi Coach</strong>
-                <span className="ai-subtitle">{isPro ? "Pro · Unlimited Voice AI" : `Free: ${aiRemaining}/3 chats left today`}</span>
+                <span>{isPro ? "Pro, unlimited" : `${aiRemaining} of 3 free replies left today`}</span>
               </div>
             </div>
-            <div className="aiH-actions">
-              <button
-                type="button"
-                className={`ai-ico-btn${autoVoice ? " is-active-spk" : " is-muted-spk"}`}
-                title={autoVoice ? "Auto Voice Reply: ON (click to mute)" : "Auto Voice Reply: OFF (click to enable)"}
-                aria-label="Toggle Speaker Voice"
-                onClick={() => {
-                  const nv = !autoVoice;
-                  setAutoVoice(nv);
-                  if (!nv) stopSpeech();
-                }}
-              >
-                {autoVoice ? <Volume2 size={16} /> : <VolumeX size={16} />}
+            <div className="lang-toggle" role="group" aria-label="Reply language">
+              <button type="button" aria-pressed={voiceLang === "auto"} onClick={() => setLang("auto")} title="Reply in the language I use">
+                Auto
               </button>
-              <button type="button" className="ai-ico-btn" title="Toggle Fullscreen" onClick={() => setFullscreen(v => !v)}>
-                {fullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+              <button type="button" aria-pressed={voiceLang === "hi"} onClick={() => setLang("hi")} lang="hi">
+                हिं
               </button>
-              <button
-                type="button"
-                className="ai-ico-btn"
-                title="Doctors & Trainers"
-                onClick={() => {
-                  const t = suggestProfileCare(profile.cond, savedPlan?.ws?.cat, profile.age) || { lv: "consult", doc: ["gp"] };
-                  setMessages(prev => [...prev, { id: msgIdRef.current++, who: "b", triage: { res: t, hi: false } }]);
-                }}
-              >
-                <Stethoscope size={16} />
-              </button>
-              <button
-                type="button"
-                className="ai-ico-btn"
-                title="Clear chat"
-                onClick={() => {
-                  stopSpeech();
-                  histRef.current = [];
-                  setMessages([]);
-                  try {
-                    localStorage.removeItem(storageKey);
-                  } catch {}
-                }}
-              >
-                <RotateCcw size={15} />
-              </button>
-              <button
-                type="button"
-                className="ai-ico-btn close"
-                aria-label="Close"
-                onClick={() => {
-                  stopSpeech();
-                  setAiOpen(false);
-                }}
-              >
-                <X size={17} />
+              <button type="button" aria-pressed={voiceLang === "en"} onClick={() => setLang("en")}>
+                EN
               </button>
             </div>
-          </div>
+            <button type="button" className="icon-btn" aria-label="Coach settings" aria-expanded={showSettings} onClick={() => setShowSettings(s => !s)}>
+              <Settings2 size={18} />
+            </button>
+            <button type="button" className="icon-btn hide-sm" aria-label={fullscreen ? "Make coach smaller" : "Expand coach"} onClick={() => setFullscreen(v => !v)}>
+              {fullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+            </button>
+            <button type="button" className="icon-btn" aria-label="Close coach" onClick={close}>
+              <X size={20} />
+            </button>
+          </header>
 
-          <div ref={listRef} id="aiM" className="aiM" aria-live="polite">
+          {showSettings && (
+            <div className="panel-sunk" style={{ margin: "10px 12px 0", display: "grid", gap: 10, borderRadius: 16, padding: 12 }}>
+              <div className="spread">
+                <span className="small" style={{ fontWeight: 600 }}>
+                  Read replies aloud
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-quiet btn-sm"
+                  aria-pressed={autoVoice}
+                  onClick={() => {
+                    const nv = !autoVoice;
+                    setAutoVoice(nv);
+                    savePref("fs_coach_autovoice", nv ? "1" : "0");
+                    if (!nv) stopSpeech();
+                  }}
+                >
+                  {autoVoice ? <Volume2 size={15} /> : <VolumeX size={15} />} {autoVoice ? "On" : "Off"}
+                </button>
+              </div>
+              <div className="spread">
+                <span className="small" style={{ fontWeight: 600 }}>
+                  Coach voice
+                </span>
+                <div className="lang-toggle" role="group" aria-label="Coach voice">
+                  {(["female", "male"] as const).map(v => (
+                    <button
+                      key={v}
+                      type="button"
+                      aria-pressed={voiceKind === v}
+                      onClick={() => {
+                        setVoiceKind(v);
+                        savePref("fs_coach_voice", v);
+                      }}
+                    >
+                      {v === "female" ? "Female" : "Male"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="spread">
+                <button
+                  type="button"
+                  className="link small"
+                  onClick={() => {
+                    unlockAudio();
+                    speak(hiUI || voiceLang === "auto" ? "नमस्ते! मैं आपका फिटसाथी कोच हूँ। चलिए आज थोड़ा पसीना बहाते हैं।" : "Hi! I'm your FitSaathi coach. Let's get moving today.");
+                  }}
+                >
+                  Test voice
+                </button>
+                <button
+                  type="button"
+                  className="link small"
+                  onClick={() => {
+                    stopSpeech();
+                    histRef.current = [];
+                    setMessages([]);
+                    setShowSettings(false);
+                    try {
+                      localStorage.removeItem(storageKey);
+                    } catch {}
+                  }}
+                >
+                  <RotateCcw size={13} /> Clear chat
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div ref={listRef} className="coach-msgs" aria-live="polite">
+            {!messages.length && (
+              <div className="msg b">
+                <div className="msg-bubble">{welcome}</div>
+              </div>
+            )}
+
             {messages.map(m => {
               if (m.quotaExceeded) {
                 return (
-                  <div key={m.id} className="aiMsg b hwrap">
-                    <div className="hcard consult">
-                      <b>Daily free AI limit reached (3/3)</b>
-                      <p>Upgrade to FitSaathi Pro for unlimited Hinglish &amp; English Voice AI coaching, all 27 demos, and Posture AI.</p>
-                      <div className="hbs">
-                        <button type="button" className="btn" style={{ padding: "8px 16px", fontSize: "0.85rem" }} onClick={() => openUpgrade("ai")}>
-                          Unlock Pro · ₹149/mo
+                  <div key={m.id} className="msg b" style={{ maxWidth: "100%" }}>
+                    <div className="care-msg consult">
+                      <strong>That&apos;s today&apos;s 3 free replies.</strong>
+                      <span className="small">Free replies reset at midnight. Pro gives you unlimited chat and voice in Hindi or English.</span>
+                      <div className="care-links">
+                        <button type="button" className="btn btn-accent btn-sm" onClick={() => openUpgrade("ai")}>
+                          See Pro
                         </button>
                       </div>
                     </div>
@@ -627,177 +860,177 @@ export default function AssistantWidget() {
 
               if (m.triage) {
                 const { res, hi } = m.triage;
-                const copyKey = res.mind ? "mind" : res.now ? "now" : res.lv;
-                const copy = TRIAGE_COPY[hi ? "hi" : "en"][copyKey];
-                const docs = EXPERTS_CATALOG.doctors.filter(d => d.sp.some(s => res.doc.includes(s))).slice(0, 2);
+                const key = res.mind ? "mind" : res.now ? "now" : res.lv;
+                const copy = TRIAGE_COPY[hi ? "hi" : "en"][key];
+                const physio = res.doc.includes("physio");
                 return (
-                  <div key={m.id} className="aiMsg b hwrap">
-                    <div className={`hcard ${res.lv}`}>
-                      <b>{copy[0]}</b>
-                      <p>{copy[1]}</p>
-                      {copy[2] && <p>{copy[2]}</p>}
-                      <div className="hbs">
-                        {docs.map((d, idx) => (
-                          <span key={idx} className="hb off">
-                            {d.n} ({d.sp.map(s => DOC_LABELS[s]).filter(Boolean).slice(0, 1).join("")})
-                          </span>
-                        ))}
-                        <a className="hb" href="https://esanjeevani.mohfw.gov.in" target="_blank" rel="noopener noreferrer">
-                          Free govt online doctor (eSanjeevani)
-                        </a>
-                        <Link className="hb" href="/experts" onClick={() => setAiOpen(false)}>
-                          See nearby doctors &amp; trainers
+                  <div key={m.id} className="msg b" style={{ maxWidth: "100%" }}>
+                    <div className={`care-msg ${res.lv}`} role="alert">
+                      <strong>{copy[0]}</strong>
+                      <span className="small">{copy[1]}</span>
+                      {copy[2] && <span className="small">{copy[2]}</span>}
+                      <div className="care-links">
+                        {res.now ? (
+                          <a className="btn btn-danger btn-sm" href="tel:112">
+                            <Phone size={14} /> Call 112
+                          </a>
+                        ) : null}
+                        {res.mind ? (
+                          <a className="btn btn-sm" href="tel:14416">
+                            <Phone size={14} /> Tele-MANAS 14416
+                          </a>
+                        ) : null}
+                        <Link className="btn btn-quiet btn-sm" href={`/experts?cat=${physio ? "physio" : "doctor"}`} onClick={close}>
+                          {physio ? "Physios near me" : "Doctors near me"}
                         </Link>
+                        <a className="btn btn-ghost btn-sm" href="https://esanjeevani.mohfw.gov.in/" target="_blank" rel="noopener noreferrer">
+                          Free online doctor
+                        </a>
                       </div>
                     </div>
                   </div>
                 );
               }
 
-              const isThisSpeaking = speakingMsgId === m.id;
-              const isPlayingNote = playingVoiceId === m.id;
+              const speaking = speakingMsgId === m.id;
+              const playingNote = playingVoiceId === m.id;
+              const pending = m.text === "...";
 
               return (
-                <div key={m.id} className={`aiMsg ${m.who}`}>
+                <div key={m.id} className={`msg ${m.who}`}>
                   {m.voiceAudio && (
-                    <div className="fs-voicenote-chip">
-                      <button
-                        type="button"
-                        className="fs-vn-play"
-                        onClick={() => togglePlayVoiceNote(m.id, m.voiceAudio!)}
-                        aria-label={isPlayingNote ? "Pause voice note" : "Play voice note"}
-                      >
-                        {isPlayingNote ? <Pause size={13} /> : <Play size={13} />}
+                    <span className="vn-chip">
+                      <button type="button" onClick={() => togglePlayVoiceNote(m.id, m.voiceAudio!)} aria-label={playingNote ? "Pause voice note" : "Play voice note"}>
+                        {playingNote ? <Pause size={13} /> : <Play size={13} />}
                       </button>
-                      <span>Voice Note · {formatSec(m.voiceDurationSec || 1)}</span>
+                      Voice note, {formatSec(m.voiceDurationSec || 1)}
+                    </span>
+                  )}
+                  {pending ? (
+                    <div className="msg-bubble typing" aria-label="Coach is typing">
+                      <i />
+                      <i />
+                      <i />
                     </div>
+                  ) : (
+                    <div className="msg-bubble">{m.text}</div>
                   )}
 
-                  <div className="aiMsg-body" style={{ whiteSpace: "pre-wrap" }}>{m.text}</div>
-
-                  {m.matchedExercise && (
-                    <div className="ai-media-card">
-                      <div className="ai-media-info">
-                        <strong>Exercise Video Tutorial</strong>
-                        <span>{m.matchedExercise}</span>
-                      </div>
-                      <div className="ai-media-actions">
-                        <button type="button" className="camb" onClick={() => openDemoModal(m.matchedExercise!)}>
-                          Play Video
+                  {m.who === "b" && !pending && (m.failed || m.matchedExercise || m.text) && (
+                    <div className="msg-tools">
+                      {m.failed ? (
+                        <button type="button" className="txt" onClick={() => ask(m.failed!, false, undefined, m.id)}>
+                          <RotateCcw size={13} /> Try again
                         </button>
-                        <button type="button" className="camb" onClick={() => openCoachModal(m.matchedExercise!)}>
-                          Form Check
+                      ) : (
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          aria-label={speaking ? "Stop reading" : "Read aloud"}
+                          title={speaking ? "Stop" : "Listen"}
+                          onClick={() => {
+                            unlockAudio();
+                            speaking ? stopSpeech() : speak(m.text!, m.id);
+                          }}
+                        >
+                          {speaking ? <Square size={14} /> : <Volume2 size={15} />}
                         </button>
-                      </div>
+                      )}
+                      {m.matchedExercise && (
+                        <>
+                          <button type="button" className="txt" onClick={() => openDemoModal(m.matchedExercise!)}>
+                            <Video size={13} /> {m.matchedExercise}
+                          </button>
+                          <button type="button" className="txt" onClick={() => openCoachModal(m.matchedExercise!)}>
+                            <Camera size={13} /> Check form
+                          </button>
+                        </>
+                      )}
                     </div>
-                  )}
-
-                  {m.query && (
-                    <div className="ai-search-link">
-                      <a href={`https://www.google.com/search?q=${encodeURIComponent(m.query + " fitness")}`} target="_blank" rel="noopener noreferrer">
-                        Search Google &rarr;
-                      </a>
-                      <a href={`https://www.youtube.com/results?search_query=${encodeURIComponent(m.query + " exercise form")}`} target="_blank" rel="noopener noreferrer" style={{ marginLeft: 6 }}>
-                        Search YouTube &rarr;
-                      </a>
-                    </div>
-                  )}
-
-                  {m.who === "b" && m.text && m.text !== "..." && (
-                    <button
-                      type="button"
-                      className={`ai-bubble-speak${isThisSpeaking ? " is-speaking" : ""}`}
-                      title={isThisSpeaking ? "Stop reading" : "Listen aloud"}
-                      aria-label={isThisSpeaking ? "Stop reading" : "Listen aloud"}
-                      onClick={() => (isThisSpeaking ? stopSpeech() : speak(m.text!, m.id))}
-                    >
-                      {isThisSpeaking ? <VolumeX size={14} /> : <Volume2 size={14} />}
-                    </button>
                   )}
                 </div>
               );
             })}
 
             {transcribing && (
-              <div className="aiMsg u" style={{ opacity: 0.78 }}>
-                Transcribing voice note...
+              <div className="msg u">
+                <div className="msg-bubble typing" aria-label="Transcribing your voice note">
+                  <i />
+                  <i />
+                  <i />
+                </div>
               </div>
             )}
           </div>
 
-          <div className="aiQ" id="aiQ">
-            <button type="button" className="chip ai-lang-chip" onClick={cycleLang}>
-              {langLabel}
-            </button>
-            {["Today's workout", "My calories", "Knee pain kya karu?", "आज का वर्कआउट बताओ", "Find online doctor"].map(q => (
-              <button key={q} type="button" className="chip" onClick={() => ask(q)}>
-                {q}
-              </button>
-            ))}
-          </div>
+          {!recording && messages.filter(m => m.who === "u").length < 2 && (
+            <div className="coach-suggest">
+              {suggestions.map(q => (
+                <button key={q} type="button" onClick={() => ask(q)} disabled={busy}>
+                  {q}
+                </button>
+              ))}
+            </div>
+          )}
 
           {recording ? (
-            <div id="aiF" className="fs-rec-bar">
-              <div className="fs-rec-status">
-                <span className="fs-rec-dot" />
-                <span>Recording voice note · {formatSec(recSec)}</span>
+            <div className="rec-bar">
+              <button type="button" className="icon-btn" aria-label="Cancel recording" onClick={() => cleanupRecorder(true)}>
+                <X size={20} />
+              </button>
+              <div className="rec-wave" aria-hidden="true">
+                {levels.map((l, i) => (
+                  <i key={i} style={{ height: `${Math.round(l * 100)}%` }} />
+                ))}
               </div>
-              <div style={{ display: "flex", gap: 6 }}>
-                <button
-                  type="button"
-                  className="btn ghost"
-                  style={{ padding: "8px 12px" }}
-                  onClick={() => cleanupRecorder(true)}
-                  aria-label="Cancel voice recording"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  style={{ padding: "8px 14px", background: "var(--bad)" }}
-                  onClick={stopAndSendVoiceNote}
-                  aria-label="Stop and send voice note"
-                >
-                  <Square size={14} fill="currentColor" style={{ marginRight: 5 }} /> Send Voice
-                </button>
-              </div>
+              <span className="rec-time" aria-live="off">
+                {formatSec(recSec)}
+              </span>
+              <button type="button" className="send-btn" aria-label="Stop and send voice note" onClick={stopAndSend} style={{ background: "var(--sindoor)" }}>
+                <Send size={18} />
+              </button>
             </div>
           ) : (
             <form
-              id="aiF"
+              className="coach-input"
               onSubmit={e => {
                 e.preventDefault();
-                const val = input;
+                const v = input;
                 setInput("");
-                ask(val);
+                unlockAudio();
+                ask(v);
               }}
             >
-              <input
-                id="aiI"
-                type="text"
-                placeholder="Ask in English, Hindi or Hinglish..."
-                autoComplete="off"
+              <textarea
+                ref={inputRef}
+                rows={1}
+                placeholder={hiUI ? "हिंदी, English या Hinglish में पूछिए" : "Ask in English, Hindi or Hinglish"}
+                aria-label="Message the coach"
                 value={input}
-                onChange={e => setInput(e.target.value)}
+                onChange={e => {
+                  setInput(e.target.value);
+                  e.target.style.height = "auto";
+                  e.target.style.height = Math.min(140, e.target.scrollHeight) + "px";
+                }}
+                onKeyDown={e => {
+                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    (e.currentTarget.form as HTMLFormElement)?.requestSubmit();
+                  }
+                }}
               />
-              <button
-                type="button"
-                id="aiMic"
-                className="mic"
-                title="Record & send voice note"
-                aria-label="Record voice note"
-                disabled={transcribing}
-                onClick={startVoiceNoteRecording}
-              >
-                <Mic size={17} />
-              </button>
-              <button className="btn" type="submit" aria-label="Send message">
-                <Send size={15} />
-              </button>
+              {input.trim() ? (
+                <button className="send-btn" type="submit" aria-label="Send" disabled={busy}>
+                  <Send size={18} />
+                </button>
+              ) : (
+                <button type="button" className="mic-btn" aria-label="Record a voice question" disabled={transcribing || busy} onClick={startRecording}>
+                  <Mic size={20} />
+                </button>
+              )}
             </form>
           )}
-        </div>
+        </section>
       )}
     </>
   );

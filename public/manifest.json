@@ -1,18 +1,22 @@
 {
-  "name": "FitSaathi – AI Fitness Coach",
+  "name": "FitSaathi: AI fitness coach",
   "short_name": "FitSaathi",
-  "description": "AI fitness coach for India: injury-safe workouts, Indian diet plans, camera posture coach, and online health experts.",
-  "start_url": "/index.html",
+  "description": "Safe workouts for your body, Indian meal plans, a food photo scanner and a Hindi and English voice coach.",
+  "start_url": "/today",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#F2F8FF",
-  "theme_color": "#2F80ED",
-  "orientation": "portrait-primary",
+  "background_color": "#F6F7FB",
+  "theme_color": "#2A2F8F",
+  "orientation": "portrait",
+  "lang": "en-IN",
+  "categories": ["health", "fitness", "lifestyle"],
   "icons": [
-    {
-      "src": "/assets/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
-    }
+    { "src": "/assets/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/assets/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Scan a meal", "url": "/scanner" },
+    { "name": "Today's workout", "url": "/plan" },
+    { "name": "Find a physio nearby", "url": "/experts?cat=physio" }
   ]
 }

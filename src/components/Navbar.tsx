@@ -1,126 +1,166 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Menu, Moon, Sun, X } from "lucide-react";
+import {
+  Calculator,
+  CalendarDays,
+  Camera,
+  Crown,
+  Dumbbell,
+  Home,
+  LayoutGrid,
+  LineChart,
+  MapPin,
+  Moon,
+  PlayCircle,
+  Salad,
+  Shield,
+  Sparkles,
+  Sun,
+  User
+} from "lucide-react";
 import { useApp } from "@/context/AppContext";
+import { Wordmark } from "@/components/Brand";
 
-const NAV_LINKS = [
+const NAV = [
+  { href: "/today", label: "Today" },
   { href: "/plan", label: "Plan" },
-  { href: "/scanner", label: "Food Scan" },
+  { href: "/scanner", label: "Food scan" },
   { href: "/progress", label: "Progress" },
   { href: "/demos", label: "Videos" },
-  { href: "/experts", label: "Specialists" },
+  { href: "/experts", label: "Find care" },
   { href: "/pricing", label: "Pricing" }
 ];
 
-const MOBILE_LINKS = [
-  { href: "/", label: "Home" },
-  { href: "/profile", label: "My Profile & Saved Plan" },
-  { href: "/plan", label: "Workout & Meal Plan" },
-  { href: "/scanner", label: "AI Meal Photo Scanner" },
-  { href: "/progress", label: "Progress & Hydration" },
-  { href: "/nutrition", label: "Indian Nutrition Guide" },
-  { href: "/calculator", label: "Body & TDEE Calculator" },
-  { href: "/demos", label: "Exercise Videos (27)" },
-  { href: "/experts", label: "Nearby Specialists & Gyms" },
-  { href: "/pricing", label: "FitSaathi Pro & Pricing", isProCta: true }
+const MORE = [
+  { href: "/progress", label: "Progress", icon: LineChart },
+  { href: "/demos", label: "Exercise videos", icon: PlayCircle },
+  { href: "/experts", label: "Doctors, physios & gyms", icon: MapPin },
+  { href: "/nutrition", label: "Indian foods", icon: Salad },
+  { href: "/calculator", label: "Calculators", icon: Calculator },
+  { href: "/profile", label: "My profile", icon: User },
+  { href: "/pricing", label: "Pro & pricing", icon: Crown },
+  { href: "/", label: "About FitSaathi", icon: Home }
 ];
 
 export default function Navbar() {
   const pathname = usePathname() || "/";
-  const { user, displayName, isPro, isAdmin, theme, toggleTheme, setAuthOpen } = useApp();
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const { user, displayName, isPro, isAdmin, theme, toggleTheme, setAuthOpen, setAiOpen, aiOpen } = useApp();
+  const [sheet, setSheet] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    const on = () => setScrolled(window.scrollY > 4);
+    on();
+    window.addEventListener("scroll", on, { passive: true });
+    return () => window.removeEventListener("scroll", on);
+  }, []);
+
+  useEffect(() => setSheet(false), [pathname]);
+
+  const isCur = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
 
   return (
     <>
-      <nav className="fs-topbar">
-        <div className="wrap fs-nav-in">
-          <Link className="logo" href="/">
-            Fit<b>Saathi</b>
+      <a href="#main" className="sr-only">
+        Skip to content
+      </a>
+      <header className={`topbar${scrolled ? " scrolled" : ""}`}>
+        <div className="shell topbar-in">
+          <Link className="brand" href="/" aria-label="FitSaathi home">
+            <Wordmark />
           </Link>
 
-          <div className="nav-r">
-            {NAV_LINKS.map(item => (
-              <Link
-                key={item.href}
-                href={item.href}
-                className="h"
-                aria-current={pathname === item.href ? "page" : undefined}
-              >
+          <nav className="nav" aria-label="Main">
+            {NAV.map(item => (
+              <Link key={item.href} href={item.href} aria-current={isCur(item.href) ? "page" : undefined}>
                 {item.label}
               </Link>
             ))}
-
             {isAdmin && (
-              <Link href="/admin" className="h" aria-current={pathname === "/admin" ? "page" : undefined}>
+              <Link href="/admin" aria-current={isCur("/admin") ? "page" : undefined}>
                 Admin
               </Link>
             )}
+          </nav>
 
+          <div className="topbar-right">
             <button
               type="button"
-              id="fsAuthBtn"
-              className={`fs-auth-pill${isPro ? " is-pro" : ""}`}
-              onClick={() => setAuthOpen(true)}
-              title={user ? "Account & Cloud Sync" : "Sign in to sync progress across devices"}
-            >
-              {user ? (
-                <>
-                  <span className="fs-av">{(displayName[0] || "A").toUpperCase()}</span>
-                  <span>{displayName.slice(0, 12)}</span>
-                  {isPro && <span className="fs-pro-mini">PRO</span>}
-                </>
-              ) : (
-                <>
-                  <span>{isPro ? "Account" : "Sign in"}</span>
-                  {isPro && <span className="fs-pro-mini">PRO</span>}
-                </>
-              )}
-            </button>
-
-            <button
-              type="button"
-              className="tgl"
+              className="icon-btn"
               onClick={toggleTheme}
-              aria-label="Toggle dark mode"
-              title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              title={theme === "dark" ? "Light mode" : "Dark mode"}
             >
-              {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
+              {theme === "dark" ? <Sun size={19} /> : <Moon size={19} />}
             </button>
-
-            <button
-              type="button"
-              className="fs-mob-btn"
-              aria-label="Open navigation menu"
-              aria-expanded={drawerOpen}
-              onClick={() => setDrawerOpen(v => !v)}
-            >
-              {drawerOpen ? <X size={20} /> : <Menu size={20} />}
-            </button>
+            {user ? (
+              <button type="button" className="acct-btn" onClick={() => setAuthOpen(true)} aria-label="Account">
+                <span className={`avatar${isPro ? " pro" : ""}`}>{(displayName[0] || "A").toUpperCase()}</span>
+                <span className="nm hide-sm">{displayName}</span>
+              </button>
+            ) : (
+              <button type="button" className="btn btn-quiet btn-sm signin-btn" onClick={() => setAuthOpen(true)}>
+                Sign in
+              </button>
+            )}
           </div>
         </div>
+      </header>
+
+      {/* Mobile tab bar */}
+      <nav className="tabbar" aria-label="App">
+        <Link href="/today" aria-current={isCur("/today") ? "page" : undefined}>
+          <Home size={22} />
+          Today
+        </Link>
+        <Link href="/plan" aria-current={isCur("/plan") ? "page" : undefined}>
+          <Dumbbell size={22} />
+          Plan
+        </Link>
+        <button type="button" className="tab-coach" onClick={() => setAiOpen(!aiOpen)} aria-label="Open AI coach">
+          <span className="tab-ico">
+            <Sparkles size={22} />
+          </span>
+          Coach
+        </button>
+        <Link href="/scanner" aria-current={isCur("/scanner") ? "page" : undefined}>
+          <Camera size={22} />
+          Food
+        </Link>
+        <button type="button" onClick={() => setSheet(true)} aria-expanded={sheet} aria-haspopup="dialog">
+          <LayoutGrid size={22} />
+          More
+        </button>
       </nav>
 
-      {drawerOpen && (
-        <div id="fsMobDrawer" className="fs-mob-drawer">
-          {MOBILE_LINKS.map(item => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={item.isProCta ? "fs-mob-pro" : undefined}
-              onClick={() => setDrawerOpen(false)}
-            >
-              {item.label}
-            </Link>
-          ))}
-          {isAdmin && (
-            <Link href="/admin" onClick={() => setDrawerOpen(false)}>
-              Admin Control Center
-            </Link>
-          )}
-        </div>
+      {sheet && (
+        <>
+          <div className="drawer-backdrop" onClick={() => setSheet(false)} />
+          <div className="drawer" role="dialog" aria-label="More">
+            <div className="drawer-grip" />
+            <div className="drawer-grid">
+              {MORE.map(({ href, label, icon: Icon }) => (
+                <Link key={href} href={href} onClick={() => setSheet(false)}>
+                  <Icon size={22} />
+                  {label}
+                </Link>
+              ))}
+              {isAdmin && (
+                <Link href="/admin" onClick={() => setSheet(false)}>
+                  <Shield size={22} />
+                  Admin
+                </Link>
+              )}
+              <Link href="/plan" onClick={() => setSheet(false)}>
+                <CalendarDays size={22} />
+                Edit my plan
+              </Link>
+            </div>
+          </div>
+        </>
       )}
     </>
   );

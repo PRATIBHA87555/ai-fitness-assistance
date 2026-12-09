@@ -2,13 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { getBrowserSupabase } from "@/lib/supabase/client";
-import {
-  BuiltPlan,
-  buildPlan,
-  estimateExerciseKcal,
-  FREE_EXERCISES,
-  ProfileAnswers
-} from "@/lib/fitness-engine";
+import { BuiltPlan, buildPlan, estimateExerciseKcal, FREE_EXERCISES, ProfileAnswers } from "@/lib/fitness-engine";
 import { MealAnalysisResult } from "@/lib/food-estimator";
 
 export interface ToastItem {
@@ -46,6 +40,8 @@ export interface BookingEntry {
   status: string;
 }
 
+export type LoggedMeal = MealAnalysisResult & { mealSlot?: string; loggedAt?: number };
+
 interface AppContextValue {
   config: InitialRuntimeConfig;
   googleEnabled: boolean;
@@ -61,13 +57,15 @@ interface AppContextValue {
   savedPlan: BuiltPlan | null;
   dailyLogs: Record<string, { x?: Record<string, number>; r?: Record<string, number> }>;
   waterLogs: Record<string, number>;
-  mealLogs: Record<string, Array<MealAnalysisResult & { mealSlot?: string }>>;
+  mealLogs: Record<string, LoggedMeal[]>;
+  weightLogs: Record<string, number>;
   bookings: BookingEntry[];
   appliedCoupon: AppliedCoupon | null;
   clearAppliedCoupon: () => void;
   theme: "light" | "dark";
   toggleTheme: () => void;
   toasts: ToastItem[];
+  dismissToast: (id: number) => void;
   showToast: (msg: string, icon?: string, type?: "good" | "warn" | "info", duration?: number) => void;
   updateProfile: (next: ProfileAnswers) => void;
   saveBuiltPlan: (nextPlan: BuiltPlan) => void;
@@ -77,12 +75,15 @@ interface AppContextValue {
   addWater: (deltaMl: number) => number;
   waterTargetMl: number;
   todayWaterMl: number;
-  logScannedMeal: (meal: MealAnalysisResult & { mealSlot?: string }) => Promise<void>;
+  logWeight: (kg: number) => void;
+  logScannedMeal: (meal: LoggedMeal) => Promise<void>;
   removeMealToday: (idx: number) => void;
   aiRemaining: number;
   camRemaining: number;
   recordAiUse: () => boolean;
   recordCamUse: () => boolean;
+  previewAvailable: boolean;
+  consumePreview: () => boolean;
   canAccessExercise: (name: string) => boolean;
   authOpen: boolean;
   setAuthOpen: (v: boolean) => void;
@@ -91,7 +92,7 @@ interface AppContextValue {
   closeUpgrade: () => void;
   sandboxOrder: any;
   setSandboxOrder: (v: any) => void;
-  redeemCoupon: (rawCode: string) => Promise<{ ok: boolean; error?: string; freeBypass?: boolean; discountPct?: number; data?: any }>;
+  redeemCoupon: (rawCode: string) => Promise<{ ok: boolean; error?: string; freeBypass?: boolean; discountPct?: number; data?: any; needsAuth?: boolean }>;
   startCheckout: (planId: string, onSuccess?: (res: any) => void) => Promise<void>;
   verifyAndUnlock: (payload: any, onSuccess?: (res: any) => void) => Promise<void>;
   demoModalExercise: string | null;
@@ -100,6 +101,9 @@ interface AppContextValue {
   openCoachModal: (name: string | null) => void;
   aiOpen: boolean;
   setAiOpen: (v: boolean) => void;
+  pendingPrompt: string;
+  askCoach: (prompt: string) => void;
+  clearPendingPrompt: () => void;
   syncAllToSupabase: (explicitUser?: any, explicitCfg?: InitialRuntimeConfig) => Promise<boolean>;
   signOut: () => Promise<void>;
   addBooking: (b: BookingEntry) => void;
@@ -108,7 +112,7 @@ interface AppContextValue {
 
 const AppContext = createContext<AppContextValue | null>(null);
 
-const localToday = (d = new Date()) =>
+export const localToday = (d = new Date()) =>
   d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 
 const ld = <T,>(k: string, fallback: T): T => {
@@ -148,6 +152,9 @@ function profileFromCloud(row: any): ProfileAnswers | null {
   };
 }
 
+const proFromCloud = (row: any) =>
+  row && row.tier === "pro" && (!row.pro_expires_at || new Date(row.pro_expires_at) > new Date());
+
 export function AppProvider({
   children,
   initialConfig,
@@ -171,7 +178,8 @@ export function AppProvider({
   });
   const [dailyLogs, setDailyLogs] = useState<Record<string, any>>({});
   const [waterLogs, setWaterLogs] = useState<Record<string, number>>({});
-  const [mealLogs, setMealLogs] = useState<Record<string, any[]>>({});
+  const [mealLogs, setMealLogs] = useState<Record<string, LoggedMeal[]>>({});
+  const [weightLogs, setWeightLogs] = useState<Record<string, number>>({});
   const [proLocal, setProLocal] = useState<any>(null);
   const [appliedCoupon, setAppliedCoupon] = useState<AppliedCoupon | null>(null);
   const [usage, setUsage] = useState<{ date: string; ai: number; cam: number; previewUsed: boolean }>({
@@ -194,19 +202,26 @@ export function AppProvider({
   const [demoModalExercise, setDemoModalExercise] = useState<string | null>(null);
   const [coachModalExercise, setCoachModalExercise] = useState<string | null>(null);
   const [aiOpen, setAiOpen] = useState(false);
+  const [pendingPrompt, setPendingPrompt] = useState("");
 
   const toastIdRef = useRef(1);
   const syncingRef = useRef(false);
+  const syncTimerRef = useRef<any>(null);
+  // Mirrors of state for synchronous reads inside callbacks (avoids stale closures).
+  const dailyRef = useRef<Record<string, any>>({});
+  const waterRef = useRef<Record<string, number>>({});
+  dailyRef.current = dailyLogs;
+  waterRef.current = waterLogs;
+
+  const dismissToast = useCallback((id: number) => setToasts(prev => prev.filter(t => t.id !== id)), []);
 
   const showToast = useCallback((msg: string, icon = "✓", type: "good" | "warn" | "info" = "good", duration = 3200) => {
     const id = toastIdRef.current++;
-    setToasts(prev => [...prev, { id, msg, icon, type }]);
-    setTimeout(() => {
-      setToasts(prev => prev.filter(t => t.id !== id));
-    }, duration);
+    setToasts(prev => [...prev.slice(-2), { id, msg, icon, type }]);
+    setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), duration);
   }, []);
 
-  // Hydrate instant client cache BEFORE Supabase async check finishes so UI never flashes unauthenticated state
+  // Hydrate local cache before Supabase answers so the UI never flashes a signed-out state.
   useEffect(() => {
     const snap = ld<any>("fs_auth_snap", null);
     if (!initialSession?.user && snap?.user) {
@@ -222,13 +237,14 @@ export function AppProvider({
     setDailyLogs(ld("fs_log", {}));
     setWaterLogs(ld("fs_water", {}));
     setMealLogs(ld("fs_meal_log", {}));
+    setWeightLogs(ld("fs_weight", {}));
     setProLocal(ld("fs_pro", null));
     setAppliedCoupon(ld("fs_coupon", null));
     setBookings(ld("fs_bookings", []));
 
     const d = localToday();
     const u = ld<any>("fs_usage", {});
-    setUsage(u.date === d ? u : { date: d, ai: 0, cam: 0, previewUsed: false });
+    setUsage(u.date === d ? { previewUsed: false, ...u } : { date: d, ai: 0, cam: 0, previewUsed: false });
 
     try {
       const savedTheme = localStorage.getItem("fs_theme");
@@ -250,6 +266,22 @@ export function AppProvider({
     });
   }, []);
 
+  const applyCloudProfile = useCallback((row: any, usr: any) => {
+    setCloudProfile(row);
+    sv("fs_auth_snap", { user: usr, cloudProfile: row });
+    if (proFromCloud(row)) {
+      const np = { active: true, planId: row.plan_id || "pro_monthly", expiresAt: row.pro_expires_at, source: "supabase" };
+      sv("fs_pro", np);
+      setProLocal(np);
+    } else {
+      // The account is not Pro (expired or revoked): drop any stale local unlock.
+      try {
+        localStorage.removeItem("fs_pro");
+      } catch {}
+      setProLocal(null);
+    }
+  }, []);
+
   const syncAllToSupabase = useCallback(
     async (explicitUser?: any, explicitCfg?: InitialRuntimeConfig): Promise<boolean> => {
       if (syncingRef.current) return true;
@@ -265,33 +297,36 @@ export function AppProvider({
         const lPlan = ld<BuiltPlan | null>("fs_plan", null);
         const lLogs = ld<Record<string, any>>("fs_log", {});
         const lWater = ld<Record<string, number>>("fs_water", {});
+        const lWeight = ld<Record<string, number>>("fs_weight", {});
 
         const { data: rows } = await sb.from("profiles").select("*").eq("id", uid).limit(1);
         const existing = rows?.[0];
-
         let latestCloud = existing;
 
+        const editable = (p: ProfileAnswers, fallback: any = {}) => ({
+          name: p.name || fallback.name || usr.user_metadata?.full_name || usr.email?.split("@")[0] || "Athlete",
+          age: Number(p.age) || fallback.age || null,
+          gender: p.gender || fallback.gender || null,
+          height: Number(p.height) || fallback.height || null,
+          weight: Number(p.weight) || fallback.weight || null,
+          goal: p.goal || fallback.goal || null,
+          level: p.level || fallback.level || null,
+          days: Number(p.days) || fallback.days || null,
+          place: p.place || fallback.place || null,
+          activity: p.activity || fallback.activity || null,
+          conditions: p.cond || fallback.conditions || [],
+          diet: p.diet || fallback.diet || null,
+          allergy: p.allergy || fallback.allergy || [],
+          notes: p.notes ?? fallback.notes ?? null
+        });
+
         if (!existing) {
-          const insertRow = {
-            id: uid,
-            email: usr.email,
-            name: localProf.name || usr.user_metadata?.full_name || usr.email?.split("@")[0] || "Athlete",
-            age: Number(localProf.age) || null,
-            gender: localProf.gender || null,
-            height: Number(localProf.height) || null,
-            weight: Number(localProf.weight) || null,
-            goal: localProf.goal || null,
-            level: localProf.level || null,
-            days: Number(localProf.days) || null,
-            place: localProf.place || null,
-            activity: localProf.activity || null,
-            conditions: localProf.cond || [],
-            diet: localProf.diet || null,
-            allergy: localProf.allergy || [],
-            notes: localProf.notes || null
-          };
-          const { data: created } = await sb.from("profiles").upsert(insertRow).select().single();
-          latestCloud = created || insertRow;
+          const { data: created } = await sb
+            .from("profiles")
+            .upsert({ id: uid, email: usr.email, ...editable(localProf) })
+            .select()
+            .single();
+          latestCloud = created || existing;
         } else if (!localProf.name && existing.name) {
           const hydrated = profileFromCloud(existing);
           if (hydrated) {
@@ -301,50 +336,18 @@ export function AppProvider({
         } else if (localProf.name) {
           const { data: updated } = await sb
             .from("profiles")
-            .update({
-              name: localProf.name,
-              age: Number(localProf.age) || existing.age,
-              gender: localProf.gender || existing.gender,
-              height: Number(localProf.height) || existing.height,
-              weight: Number(localProf.weight) || existing.weight,
-              goal: localProf.goal || existing.goal,
-              level: localProf.level || existing.level,
-              days: Number(localProf.days) || existing.days,
-              place: localProf.place || existing.place,
-              activity: localProf.activity || existing.activity,
-              conditions: localProf.cond || existing.conditions,
-              diet: localProf.diet || existing.diet,
-              allergy: localProf.allergy || existing.allergy,
-              notes: localProf.notes ?? existing.notes,
-              updated_at: new Date().toISOString()
-            })
+            .update({ ...editable(localProf, existing), updated_at: new Date().toISOString() })
             .eq("id", uid)
             .select()
             .single();
           if (updated) latestCloud = updated;
         }
 
-        if (latestCloud) {
-          setCloudProfile(latestCloud);
-          sv("fs_auth_snap", { user: usr, cloudProfile: latestCloud });
-          if (latestCloud.tier === "pro") {
-            const nextPro = {
-              active: true,
-              planId: latestCloud.plan_id || "pro_monthly",
-              expiresAt: latestCloud.pro_expires_at,
-              source: "supabase"
-            };
-            sv("fs_pro", nextPro);
-            setProLocal(nextPro);
-          }
-        }
+        if (latestCloud) applyCloudProfile(latestCloud, usr);
 
-        // Hydrate workout plan from cloud if local is missing
         if (!lPlan) {
-          const { data: wpRows } = await sb.from("workout_plans").select("*").eq("user_id", uid).limit(1);
-          const wp = wpRows?.[0];
           const profObj = profileFromCloud(latestCloud) || localProf;
-          if (wp && profObj.height && profObj.weight) {
+          if (profObj.height && profObj.weight && profObj.name) {
             const rebuilt = buildPlan(profObj);
             sv("fs_plan", rebuilt);
             setSavedPlan(rebuilt);
@@ -363,33 +366,26 @@ export function AppProvider({
           });
         }
 
-        for (const dateKey of Object.keys(lLogs).slice(-14)) {
-          const entry = lLogs[dateKey];
-          if (entry && entry.x) {
-            await sb.from("daily_logs").upsert(
-              {
-                user_id: uid,
-                log_date: dateKey,
-                exercises: entry.x || {},
-                camera_reps: entry.r || {},
-                updated_at: new Date().toISOString()
-              },
-              { onConflict: "user_id,log_date" }
-            );
-          }
-        }
+        const now = new Date().toISOString();
+        const logRows = Object.keys(lLogs)
+          .sort()
+          .slice(-21)
+          .filter(k => lLogs[k]?.x)
+          .map(k => ({ user_id: uid, log_date: k, exercises: lLogs[k].x || {}, camera_reps: lLogs[k].r || {}, updated_at: now }));
+        if (logRows.length) await sb.from("daily_logs").upsert(logRows, { onConflict: "user_id,log_date" });
 
-        for (const dateKey of Object.keys(lWater).slice(-14)) {
-          await sb.from("hydration_logs").upsert(
-            {
-              user_id: uid,
-              log_date: dateKey,
-              water_ml: Number(lWater[dateKey]) || 0,
-              updated_at: new Date().toISOString()
-            },
-            { onConflict: "user_id,log_date" }
-          );
-        }
+        const waterRows = Object.keys(lWater)
+          .sort()
+          .slice(-21)
+          .map(k => ({ user_id: uid, log_date: k, water_ml: Number(lWater[k]) || 0, updated_at: now }));
+        if (waterRows.length) await sb.from("hydration_logs").upsert(waterRows, { onConflict: "user_id,log_date" });
+
+        const weightRows = Object.keys(lWeight)
+          .sort()
+          .slice(-60)
+          .map(k => ({ user_id: uid, log_date: k, weight_kg: Number(lWeight[k]), updated_at: now }));
+        // weight_logs is created by the Dec 2026 migration; ignore if it isn't there yet.
+        if (weightRows.length) await sb.from("weight_logs").upsert(weightRows, { onConflict: "user_id,log_date" });
 
         return true;
       } catch {
@@ -398,12 +394,20 @@ export function AppProvider({
         syncingRef.current = false;
       }
     },
-    [config, user]
+    [config, user, applyCloudProfile]
   );
 
-  // Initialize Supabase browser client once on mount
+  /** Coalesces rapid changes (ticking exercises, logging water) into one sync. */
+  const scheduleSync = useCallback(() => {
+    if (!user) return;
+    if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = setTimeout(() => syncAllToSupabase(), 1500);
+  }, [user, syncAllToSupabase]);
+
+  // Boot Supabase once.
   useEffect(() => {
     let channel: any = null;
+    let authSub: { unsubscribe: () => void } | null = null;
     let active = true;
 
     async function boot() {
@@ -425,23 +429,17 @@ export function AppProvider({
         return;
       }
 
-      try {
-        const sr = await fetch(`${activeCfg.supabaseUrl}/auth/v1/settings`, {
-          headers: { apikey: activeCfg.supabaseAnonKey }
-        });
-        if (sr.ok) {
-          const sj = await sr.json();
-          if (active) setGoogleEnabled(Boolean(sj?.external?.google));
-        }
-      } catch {}
+      fetch(`${activeCfg.supabaseUrl}/auth/v1/settings`, { headers: { apikey: activeCfg.supabaseAnonKey } })
+        .then(r => (r.ok ? r.json() : null))
+        .then(sj => {
+          if (sj && active) setGoogleEnabled(Boolean(sj?.external?.google));
+        })
+        .catch(() => {});
 
       const urlParams = new URLSearchParams(window.location.search);
       const oauthErr =
-        urlParams.get("error_description") ||
-        new URLSearchParams(window.location.hash.replace(/^#/, "")).get("error_description");
-      if (oauthErr && active) {
-        showToast("Sign-in notice: " + oauthErr.slice(0, 80), "!", "warn", 5000);
-      }
+        urlParams.get("error_description") || new URLSearchParams(window.location.hash.replace(/^#/, "")).get("error_description");
+      if (oauthErr && active) showToast("Sign-in didn't finish: " + oauthErr.slice(0, 80), "!", "warn", 5000);
 
       const { data } = await sb.auth.getSession();
       if (data?.session && active) {
@@ -454,39 +452,25 @@ export function AppProvider({
             "postgres_changes",
             { event: "UPDATE", schema: "public", table: "profiles", filter: `id=eq.${data.session.user.id}` },
             payload => {
-              if (payload.new && active) {
-                setCloudProfile(payload.new);
-                sv("fs_auth_snap", { user: data.session?.user, cloudProfile: payload.new });
-                if (payload.new.tier === "pro") {
-                  const np = {
-                    active: true,
-                    planId: payload.new.plan_id || "pro_monthly",
-                    expiresAt: payload.new.pro_expires_at,
-                    source: "supabase"
-                  };
-                  sv("fs_pro", np);
-                  setProLocal(np);
-                }
-              }
+              if (payload.new && active) applyCloudProfile(payload.new, data.session?.user);
             }
           )
           .subscribe();
-      } else if (!initialSession?.user && active) {
-        // Clear stale auth snap only if confirmed signed out on client
+      } else if (active) {
         try {
           localStorage.removeItem("fs_auth_snap");
         } catch {}
-        setUser(null);
+        if (!initialSession?.user) setUser(null);
       }
 
       if (active) setAuthReady(true);
 
-      sb.auth.onAuthStateChange(async (event, session) => {
+      const { data: sub } = sb.auth.onAuthStateChange(async (event, session) => {
         if (!active) return;
         setUser(session ? session.user : null);
         setAuthToken(session ? session.access_token : "");
         setAuthReady(true);
-        if (session?.user && (event === "SIGNED_IN" || event === "USER_UPDATED")) {
+        if (session?.user && event === "SIGNED_IN") {
           await syncAllToSupabase(session.user, activeCfg);
         } else if (!session) {
           setCloudProfile(null);
@@ -495,11 +479,13 @@ export function AppProvider({
           } catch {}
         }
       });
+      authSub = sub?.subscription || null;
     }
 
     boot();
     return () => {
       active = false;
+      authSub?.unsubscribe();
       if (channel) {
         try {
           getBrowserSupabase(config.supabaseUrl, config.supabaseAnonKey)?.removeChannel(channel);
@@ -510,12 +496,8 @@ export function AppProvider({
   }, []);
 
   const isPro = useMemo(() => {
-    if (cloudProfile && cloudProfile.tier === "pro") {
-      if (!cloudProfile.pro_expires_at || new Date(cloudProfile.pro_expires_at) > new Date()) return true;
-    }
-    if (proLocal && proLocal.active) {
-      if (!proLocal.expiresAt || new Date(proLocal.expiresAt) > new Date()) return true;
-    }
+    if (cloudProfile) return Boolean(proFromCloud(cloudProfile));
+    if (proLocal && proLocal.active) return !proLocal.expiresAt || new Date(proLocal.expiresAt) > new Date();
     return false;
   }, [cloudProfile, proLocal]);
 
@@ -530,8 +512,9 @@ export function AppProvider({
   const displayName = useMemo(() => {
     if (cloudProfile?.name) return String(cloudProfile.name);
     if (user?.user_metadata?.full_name) return String(user.user_metadata.full_name);
+    if (profile?.name) return String(profile.name);
     if (user?.email) return String(user.email).split("@")[0];
-    return String(profile?.name || "Account");
+    return "Guest";
   }, [cloudProfile, user, profile]);
 
   const updateProfile = useCallback((next: ProfileAnswers) => {
@@ -543,9 +526,9 @@ export function AppProvider({
     (nextPlan: BuiltPlan) => {
       setSavedPlan(nextPlan);
       sv("fs_plan", nextPlan);
-      if (user) syncAllToSupabase();
+      scheduleSync();
     },
-    [user, syncAllToSupabase]
+    [scheduleSync]
   );
 
   const todayStr = localToday();
@@ -554,59 +537,46 @@ export function AppProvider({
     (name: string, rx: string) => {
       const d = localToday();
       const w = Number(profile.weight) || 70;
-      let turnedOn = false;
-      setDailyLogs(prev => {
-        const next = { ...prev };
-        const dayObj = { ...(next[d] || { x: {} }), x: { ...((next[d] && next[d].x) || {}) } };
-        if (dayObj.x[name] != null) {
-          delete dayObj.x[name];
-          if (dayObj.r) {
-            dayObj.r = { ...dayObj.r };
-            delete dayObj.r[name];
-          }
-          turnedOn = false;
-        } else {
-          dayObj.x[name] = estimateExerciseKcal(name, rx, w);
-          turnedOn = true;
-        }
-        if (!Object.keys(dayObj.x).length) delete next[d];
-        else next[d] = dayObj;
-        sv("fs_log", next);
-        return next;
-      });
-      if (user) setTimeout(() => syncAllToSupabase(), 50);
+      const prev = dailyRef.current;
+      const next = { ...prev };
+      const dayObj = { ...(next[d] || {}), x: { ...(next[d]?.x || {}) }, r: { ...(next[d]?.r || {}) } };
+      const turnedOn = dayObj.x[name] == null;
+      if (turnedOn) dayObj.x[name] = estimateExerciseKcal(name, rx, w);
+      else {
+        delete dayObj.x[name];
+        delete dayObj.r[name];
+      }
+      if (!Object.keys(dayObj.x).length) delete next[d];
+      else next[d] = dayObj;
+      dailyRef.current = next;
+      setDailyLogs(next);
+      sv("fs_log", next);
+      scheduleSync();
       return turnedOn;
     },
-    [profile.weight, user, syncAllToSupabase]
+    [profile.weight, scheduleSync]
   );
 
-  const hasExerciseToday = useCallback(
-    (name: string) => {
-      const d = localToday();
-      return dailyLogs[d]?.x?.[name] != null;
-    },
-    [dailyLogs]
-  );
+  const hasExerciseToday = useCallback((name: string) => dailyLogs[localToday()]?.x?.[name] != null, [dailyLogs]);
 
   const logCameraSession = useCallback(
     (name: string, rx: string, reps: number) => {
       const d = localToday();
       const k = estimateExerciseKcal(name, rx, Number(profile.weight) || 70);
-      setDailyLogs(prev => {
-        const next = { ...prev };
-        const cur = next[d] || { x: {}, r: {} };
-        const x = { ...(cur.x || {}) };
-        const r = { ...(cur.r || {}) };
-        x[name] = (r[name] != null ? x[name] || 0 : 0) + k;
-        r[name] = (r[name] || 0) + reps;
-        next[d] = { x, r };
-        sv("fs_log", next);
-        return next;
-      });
-      if (user) setTimeout(() => syncAllToSupabase(), 50);
+      const next = { ...dailyRef.current };
+      const cur = next[d] || { x: {}, r: {} };
+      const x = { ...(cur.x || {}) };
+      const r = { ...(cur.r || {}) };
+      x[name] = (x[name] || 0) + k;
+      r[name] = (r[name] || 0) + reps;
+      next[d] = { x, r };
+      dailyRef.current = next;
+      setDailyLogs(next);
+      sv("fs_log", next);
+      scheduleSync();
       return k;
     },
-    [profile.weight, user, syncAllToSupabase]
+    [profile.weight, scheduleSync]
   );
 
   const waterTargetMl = useMemo(() => {
@@ -620,40 +590,65 @@ export function AppProvider({
   const addWater = useCallback(
     (deltaMl: number) => {
       const d = localToday();
-      let updatedVal = 0;
-      setWaterLogs(prev => {
-        const cur = prev[d] || 0;
-        updatedVal = Math.max(0, cur + deltaMl);
-        const next = { ...prev, [d]: updatedVal };
-        sv("fs_water", next);
-        return next;
-      });
+      const cur = waterRef.current[d] || 0;
+      const updatedVal = Math.max(0, cur + deltaMl);
+      const next = { ...waterRef.current, [d]: updatedVal };
+      waterRef.current = next;
+      setWaterLogs(next);
+      sv("fs_water", next);
       if (deltaMl > 0) {
-        const glasses = Math.round(updatedVal / 250);
-        showToast(`+${deltaMl} ml logged (${updatedVal} / ${waterTargetMl} ml · ~${glasses} glasses)`, "✓", "good", 2600);
+        const left = Math.max(0, waterTargetMl - updatedVal);
+        showToast(
+          left > 0 ? `Water logged. ${(updatedVal / 1000).toFixed(2)} L today, ${(left / 1000).toFixed(1)} L to go.` : "Water goal reached for today.",
+          "💧",
+          "good",
+          2600
+        );
       }
-      if (user) setTimeout(() => syncAllToSupabase(), 50);
+      scheduleSync();
       return updatedVal;
     },
-    [waterTargetMl, showToast, user, syncAllToSupabase]
+    [waterTargetMl, showToast, scheduleSync]
+  );
+
+  const logWeight = useCallback(
+    (kg: number) => {
+      if (!(kg >= 20 && kg <= 300)) return;
+      const d = localToday();
+      setWeightLogs(prev => {
+        const next = { ...prev, [d]: +kg.toFixed(1) };
+        sv("fs_weight", next);
+        return next;
+      });
+      // Keep the profile's current weight in step so calorie targets stay accurate.
+      setProfile(prev => {
+        const next = { ...prev, weight: +kg.toFixed(1) };
+        sv("fs", next);
+        return next;
+      });
+      showToast(`Weight saved: ${kg.toFixed(1)} kg`, "✓", "good");
+      scheduleSync();
+    },
+    [showToast, scheduleSync]
   );
 
   const logScannedMeal = useCallback(
-    async (meal: MealAnalysisResult & { mealSlot?: string }) => {
+    async (meal: LoggedMeal) => {
       const d = localToday();
+      const entry = { ...meal, loggedAt: Date.now() };
       setMealLogs(prev => {
-        const next = { ...prev, [d]: [meal, ...(prev[d] || [])] };
+        const next = { ...prev, [d]: [entry, ...(prev[d] || [])] };
         sv("fs_meal_log", next);
         return next;
       });
-      showToast(`Logged ${meal.mealTitle} (${meal.totals?.kcal || 0} kcal)`, "✓", "good");
+      showToast(`Logged: ${meal.totals?.kcal || 0} kcal, ${meal.totals?.protein_g || 0} g protein`, "✓", "good");
       try {
         const hdr: Record<string, string> = { "Content-Type": "application/json" };
         if (authToken) hdr.Authorization = "Bearer " + authToken;
         await fetch("/api/analyze-food", {
           method: "POST",
           headers: hdr,
-          body: JSON.stringify({ action: "log", meal })
+          body: JSON.stringify({ action: "log", meal: entry, logDate: d })
         });
       } catch {}
     },
@@ -673,35 +668,36 @@ export function AppProvider({
 
   const AI_FREE_LIMIT = 3;
   const CAM_FREE_LIMIT = 2;
-  const aiRemaining = isPro ? 999 : Math.max(0, AI_FREE_LIMIT - (usage.date === todayStr ? usage.ai : 0));
-  const camRemaining = isPro ? 999 : Math.max(0, CAM_FREE_LIMIT - (usage.date === todayStr ? usage.cam : 0));
+  const usageToday = usage.date === todayStr ? usage : { date: todayStr, ai: 0, cam: 0, previewUsed: false };
+  const aiRemaining = isPro ? 999 : Math.max(0, AI_FREE_LIMIT - usageToday.ai);
+  const camRemaining = isPro ? 999 : Math.max(0, CAM_FREE_LIMIT - usageToday.cam);
+  const previewAvailable = !isPro && !usageToday.previewUsed;
 
-  const recordAiUse = useCallback(() => {
-    if (isPro) return true;
-    const d = localToday();
-    const cur = usage.date === d ? usage : { date: d, ai: 0, cam: 0, previewUsed: false };
-    if (cur.ai >= AI_FREE_LIMIT) return false;
-    const next = { ...cur, ai: cur.ai + 1 };
-    setUsage(next);
-    sv("fs_usage", next);
-    return true;
-  }, [isPro, usage]);
-
-  const recordCamUse = useCallback(() => {
-    if (isPro) return true;
-    const d = localToday();
-    const cur = usage.date === d ? usage : { date: d, ai: 0, cam: 0, previewUsed: false };
-    if (cur.cam >= CAM_FREE_LIMIT) return false;
-    const next = { ...cur, cam: cur.cam + 1 };
-    setUsage(next);
-    sv("fs_usage", next);
-    return true;
-  }, [isPro, usage]);
-
-  const canAccessExercise = useCallback(
-    (name: string) => isPro || FREE_EXERCISES.has(name),
+  const bumpUsage = useCallback(
+    (field: "ai" | "cam" | "preview", limit: number) => {
+      if (isPro) return true;
+      const d = localToday();
+      const cur = ld<any>("fs_usage", {});
+      const base = cur.date === d ? { previewUsed: false, ai: 0, cam: 0, ...cur } : { date: d, ai: 0, cam: 0, previewUsed: false };
+      if (field === "preview") {
+        if (base.previewUsed) return false;
+        base.previewUsed = true;
+      } else {
+        if (base[field] >= limit) return false;
+        base[field] += 1;
+      }
+      setUsage(base);
+      sv("fs_usage", base);
+      return true;
+    },
     [isPro]
   );
+
+  const recordAiUse = useCallback(() => bumpUsage("ai", AI_FREE_LIMIT), [bumpUsage]);
+  const recordCamUse = useCallback(() => bumpUsage("cam", CAM_FREE_LIMIT), [bumpUsage]);
+  const consumePreview = useCallback(() => bumpUsage("preview", 1), [bumpUsage]);
+
+  const canAccessExercise = useCallback((name: string) => isPro || FREE_EXERCISES.has(name), [isPro]);
 
   const openUpgrade = useCallback((reason = "general", previewCb: (() => void) | null = null) => {
     setUpgradeModal({ open: true, reason, previewCb });
@@ -720,43 +716,51 @@ export function AppProvider({
     async (payload: any, onSuccess?: (res: any) => void) => {
       const headers: Record<string, string> = { "Content-Type": "application/json" };
       if (authToken) headers.Authorization = "Bearer " + authToken;
-      let verifiedData: any = null;
+      let verified: any = null;
+      let errMsg = "";
       try {
-        const r = await fetch("/api/verify-payment", {
-          method: "POST",
-          headers,
-          body: JSON.stringify(payload)
-        });
-        if (r.ok) verifiedData = await r.json();
-      } catch {}
+        const r = await fetch("/api/verify-payment", { method: "POST", headers, body: JSON.stringify(payload) });
+        const j = await r.json().catch(() => ({}));
+        if (r.ok && j.verified) verified = j;
+        else errMsg = j.error || "";
+      } catch {
+        errMsg = "network";
+      }
 
-      const days = payload.planId === "pro_yearly" ? 365 : payload.planId === "pro_monthly" ? 30 : 0;
-      const expiresAt =
-        verifiedData?.expiresAt || (days > 0 ? new Date(Date.now() + days * 86400000).toISOString() : null);
+      if (!verified) {
+        // Never unlock on an unverified payment. Razorpay's webhook will still credit
+        // the account if money was captured.
+        showToast(
+          errMsg === "network"
+            ? "We couldn't confirm the payment. If money was debited, Pro activates automatically within a few minutes."
+            : `Payment not confirmed: ${errMsg || "please try again"}.`,
+          "!",
+          "warn",
+          6500
+        );
+        setSandboxOrder(null);
+        return;
+      }
 
-      if (String(payload.planId || "").startsWith("pro_")) {
-        const np = {
-          active: true,
-          planId: payload.planId,
-          expiresAt,
-          paymentId: payload.razorpay_payment_id
-        };
+      const pId = String(verified.planId || payload.planId || "");
+      if (pId.startsWith("pro_")) {
+        const np = { active: true, planId: pId, expiresAt: verified.expiresAt, paymentId: payload.razorpay_payment_id };
         sv("fs_pro", np);
         setProLocal(np);
         clearAppliedCoupon();
         if (cloudProfile) {
-          const updatedCloud = { ...cloudProfile, tier: "pro", plan_id: payload.planId, pro_expires_at: expiresAt };
+          const updatedCloud = { ...cloudProfile, tier: "pro", plan_id: pId, pro_expires_at: verified.expiresAt };
           setCloudProfile(updatedCloud);
           sv("fs_auth_snap", { user, cloudProfile: updatedCloud });
         }
-        showToast("Welcome to FitSaathi Pro! All features unlocked.", "✦", "good", 4200);
+        showToast("You're on FitSaathi Pro. Everything is unlocked.", "✦", "good", 4200);
       } else {
-        showToast("Consultation payment confirmed.", "✓", "good", 3800);
+        showToast("Payment confirmed.", "✓", "good", 3800);
       }
 
       setSandboxOrder(null);
       closeUpgrade();
-      if (typeof onSuccess === "function") onSuccess(verifiedData || { verified: true, expiresAt });
+      if (typeof onSuccess === "function") onSuccess({ ...verified, razorpay_payment_id: payload.razorpay_payment_id });
     },
     [authToken, clearAppliedCoupon, closeUpgrade, cloudProfile, showToast, user]
   );
@@ -769,27 +773,23 @@ export function AppProvider({
       if (authToken) headers.Authorization = "Bearer " + authToken;
 
       try {
-        const r = await fetch("/api/redeem-coupon", {
-          method: "POST",
-          headers,
-          body: JSON.stringify({ code })
-        });
+        const r = await fetch("/api/redeem-coupon", { method: "POST", headers, body: JSON.stringify({ code }) });
         const j = await r.json();
-        if (!r.ok) return { ok: false, error: j.error || "Invalid coupon code." };
+        if (!r.ok) {
+          if (j.needsAuth) setAuthOpen(true);
+          return { ok: false, error: j.error || "That code didn't work.", needsAuth: Boolean(j.needsAuth) };
+        }
 
         if (j.freeBypass) {
           const np = { active: true, planId: j.planId || "pro_yearly", expiresAt: j.expiresAt, coupon: code };
           sv("fs_pro", np);
           setProLocal(np);
-          const cpObj = { code, discountPct: 100, planId: j.planId || "pro_yearly" };
-          setAppliedCoupon(cpObj);
-          sv("fs_coupon", cpObj);
           if (cloudProfile) {
             const updatedCloud = { ...cloudProfile, tier: "pro", plan_id: j.planId || "pro_yearly", pro_expires_at: j.expiresAt };
             setCloudProfile(updatedCloud);
             sv("fs_auth_snap", { user, cloudProfile: updatedCloud });
           }
-          showToast(`Coupon ${code} applied! Pro unlocked for ${j.durationDays} days.`, "✓", "good", 4500);
+          showToast(`Code ${code} applied. Pro is on for ${j.durationDays} days.`, "✓", "good", 4500);
           closeUpgrade();
           return { ok: true, freeBypass: true, data: j };
         }
@@ -797,10 +797,10 @@ export function AppProvider({
         const cpObj = { code, discountPct: j.discountPct, planId: j.planId };
         setAppliedCoupon(cpObj);
         sv("fs_coupon", cpObj);
-        showToast(`${j.discountPct}% discount applied to checkout prices.`, "✓", "good");
+        showToast(`${j.discountPct}% off applied to checkout.`, "✓", "good");
         return { ok: true, freeBypass: false, discountPct: j.discountPct };
       } catch {
-        return { ok: false, error: "Could not verify coupon. Check internet connection." };
+        return { ok: false, error: "Couldn't check the code. Check your connection and try again." };
       }
     },
     [authToken, closeUpgrade, cloudProfile, showToast, user]
@@ -818,25 +818,30 @@ export function AppProvider({
 
   const startCheckout = useCallback(
     async (pId: string, onSuccess?: (res: any) => void) => {
+      if (!user) {
+        // Pro must belong to an account, otherwise it's lost on a new phone or after clearing data.
+        showToast("Sign in first so Pro is saved to your account.", "!", "info", 4000);
+        setAuthOpen(true);
+        return;
+      }
       const headers: Record<string, string> = { "Content-Type": "application/json" };
       if (authToken) headers.Authorization = "Bearer " + authToken;
 
       let orderRes: any = null;
+      let err = "";
       try {
         const r = await fetch("/api/create-order", {
           method: "POST",
           headers,
-          body: JSON.stringify({
-            planId: pId,
-            userId: user?.id || "guest",
-            couponCode: appliedCoupon?.code || ""
-          })
+          body: JSON.stringify({ planId: pId, couponCode: appliedCoupon?.code || "" })
         });
-        if (r.ok) orderRes = await r.json();
+        const j = await r.json().catch(() => ({}));
+        if (r.ok) orderRes = j;
+        else err = j.error || "";
       } catch {}
 
       if (!orderRes) {
-        showToast("Unable to start payment order. Please try again.", "!", "warn");
+        showToast(err ? `Couldn't start payment: ${err}` : "Couldn't start payment. Check your connection and try again.", "!", "warn");
         return;
       }
 
@@ -848,14 +853,12 @@ export function AppProvider({
             key: orderRes.keyId,
             amount: orderRes.order.amount,
             currency: orderRes.order.currency,
-            name: "FitSaathi AI",
+            name: "FitSaathi",
             description: orderRes.planLabel,
             order_id: orderRes.order.id,
-            prefill: {
-              name: user?.user_metadata?.full_name || "",
-              email: user?.email || ""
-            },
-            theme: { color: "#2F80ED" },
+            prefill: { name: user?.user_metadata?.full_name || "", email: user?.email || "" },
+            notes: { planId: pId, userId: user?.id || "guest" },
+            theme: { color: "#2A2F8F" },
             handler: async (resp: any) => {
               await verifyAndUnlock(
                 {
@@ -869,10 +872,13 @@ export function AppProvider({
               );
             }
           });
+          rzp.on?.("payment.failed", (resp: any) => {
+            showToast(`Payment failed: ${resp?.error?.description || "try another method"}.`, "!", "warn", 5000);
+          });
           rzp.open();
           return;
         } catch {
-          showToast("Unable to launch Razorpay Checkout.", "!", "warn");
+          showToast("Couldn't open Razorpay. Disable ad-blockers for this site and try again.", "!", "warn");
           return;
         }
       }
@@ -886,16 +892,16 @@ export function AppProvider({
     const sb = getBrowserSupabase(config.supabaseUrl, config.supabaseAnonKey);
     if (sb) await sb.auth.signOut();
     try {
-      localStorage.removeItem("fs_demo_user");
-      localStorage.removeItem("fs_auth_snap");
-      localStorage.removeItem("fs_coupon");
+      // Pro belongs to the account, so it must not stay unlocked on this device.
+      ["fs_demo_user", "fs_auth_snap", "fs_coupon", "fs_pro"].forEach(k => localStorage.removeItem(k));
     } catch {}
     setUser(null);
     setCloudProfile(null);
+    setProLocal(null);
     setAuthToken("");
     setAppliedCoupon(null);
     setAuthOpen(false);
-    showToast("Signed out cleanly.", "✓", "good");
+    showToast("Signed out.", "✓", "good");
   }, [config.supabaseUrl, config.supabaseAnonKey, showToast]);
 
   const addBooking = useCallback((b: BookingEntry) => {
@@ -905,6 +911,12 @@ export function AppProvider({
       return next;
     });
   }, []);
+
+  const askCoach = useCallback((prompt: string) => {
+    setPendingPrompt(prompt);
+    setAiOpen(true);
+  }, []);
+  const clearPendingPrompt = useCallback(() => setPendingPrompt(""), []);
 
   const value: AppContextValue = {
     config,
@@ -922,12 +934,14 @@ export function AppProvider({
     dailyLogs,
     waterLogs,
     mealLogs,
+    weightLogs,
     bookings,
     appliedCoupon,
     clearAppliedCoupon,
     theme,
     toggleTheme,
     toasts,
+    dismissToast,
     showToast,
     updateProfile,
     saveBuiltPlan,
@@ -937,12 +951,15 @@ export function AppProvider({
     addWater,
     waterTargetMl,
     todayWaterMl,
+    logWeight,
     logScannedMeal,
     removeMealToday,
     aiRemaining,
     camRemaining,
     recordAiUse,
     recordCamUse,
+    previewAvailable,
+    consumePreview,
     canAccessExercise,
     authOpen,
     setAuthOpen,
@@ -960,6 +977,9 @@ export function AppProvider({
     openCoachModal: setCoachModalExercise,
     aiOpen,
     setAiOpen,
+    pendingPrompt,
+    askCoach,
+    clearPendingPrompt,
     syncAllToSupabase,
     signOut,
     addBooking,

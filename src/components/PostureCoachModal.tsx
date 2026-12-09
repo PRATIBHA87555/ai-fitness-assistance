@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { Maximize2, Minimize2, Volume2, VolumeX, X } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 
 const CDN = "https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/";
@@ -13,24 +14,34 @@ const ang = (a: any, b: any, c: any) => {
 const lean = (s: any, h: any) => Math.atan2(Math.abs(s.x - h.x), Math.abs(h.y - s.y)) * 180 / Math.PI;
 
 const HI_MAP: Record<string, string> = {
-  "Go lower.": "Aur neeche jaiye.",
-  "Go a little lower.": "Thoda aur neeche.",
-  "Chest up, back straighter.": "Seena upar, peeth seedhi rakhiye.",
-  "Chest up.": "Seena upar.",
-  "Go lower, front knee near 90 degrees.": "Aur neeche, aage ka ghutna 90 degree par.",
-  "Keep your torso upright.": "Upar ka sharir seedha rakhiye.",
-  "Lower your chest more.": "Seena aur neeche laiye.",
-  "Keep hips in line with shoulders and heels.": "Kulhe kandhe aur edi ke seedh mein rakhiye.",
-  "Squeeze your glutes and lift hips a bit higher.": "Glutes kasiye aur kulhe thoda upar uthaiye.",
-  "Push hips back more, keep back flat.": "Kulhe peeche bhejiye, peeth seedhi rakhiye.",
-  "Bend your knee a bit more.": "Ghutna thoda aur modiye.",
-  "Bend your elbow more for a full rep.": "Poore rep ke liye kohni aur modiye.",
-  "Raise your arms higher.": "Haath aur upar uthaiye.",
-  "Lift your hips": "Kulhe upar uthaiye",
-  "Lower your hips": "Kulhe neeche kijiye",
-  "Camera is on. Get ready.": "Camera chalu hai. Taiyar ho jaiye.",
-  [OK_MSG]: "Bahut badhiya rep."
+  "Go lower.": "और नीचे जाइए।",
+  "Go a little lower.": "थोड़ा और नीचे।",
+  "Chest up, back straighter.": "सीना ऊपर, पीठ सीधी रखिए।",
+  "Chest up.": "सीना ऊपर।",
+  "Go lower, front knee near 90 degrees.": "और नीचे, आगे का घुटना नब्बे डिग्री पर।",
+  "Keep your torso upright.": "ऊपर का शरीर सीधा रखिए।",
+  "Lower your chest more.": "सीना और नीचे लाइए।",
+  "Keep hips in line with shoulders and heels.": "कूल्हे, कंधे और एड़ी एक सीध में रखिए।",
+  "Squeeze your glutes and lift hips a bit higher.": "कूल्हे कसिए और थोड़ा और ऊपर उठाइए।",
+  "Push hips back more, keep back flat.": "कूल्हे पीछे ले जाइए, पीठ सीधी रखिए।",
+  "Bend your knee a bit more.": "घुटना थोड़ा और मोड़िए।",
+  "Bend your elbow more for a full rep.": "पूरे रेप के लिए कोहनी और मोड़िए।",
+  "Raise your arms higher.": "हाथ और ऊपर उठाइए।",
+  "Lift your hips": "कूल्हे ऊपर उठाइए",
+  "Lower your hips": "कूल्हे नीचे कीजिए",
+  "Camera is on. Get ready.": "कैमरा चालू है। तैयार हो जाइए।",
+  [OK_MSG]: "बहुत बढ़िया रेप।"
 };
+
+/** Speak "Rep 3. Go lower." in the chosen language. */
+function localise(text: string, hi: boolean) {
+  if (!hi) return text;
+  const m = text.match(/^Rep (\d+)\. (.*)$/);
+  if (m) return `रेप ${m[1]}. ${HI_MAP[m[2]] || m[2]}`;
+  const s = text.match(/^(\d+) seconds$/);
+  if (s) return `${s[1]} सेकंड`;
+  return HI_MAP[text] || text;
+}
 
 const MODES: Record<string, any> = {
   squat: { n: "Squat", lb: ["reps", "knee angle", "back lean", "avg score"], need: "hka", v: (P: any) => ang(P.h, P.k, P.a), a: (P: any) => lean(P.s, P.h), lo: 110, hi: 160, chk: (mn: number, _mx: number, ax: number) => mn > 120 ? ["Go lower.", 35] : mn > 100 ? ["Go a little lower.", 15] : ax > 60 ? ["Chest up, back straighter.", 40] : ax > 45 ? ["Chest up.", 25] : [OK_MSG, 0] },
@@ -73,7 +84,8 @@ function loadPoseScript() {
 }
 
 export default function PostureCoachModal() {
-  const { coachModalExercise, openCoachModal, recordCamUse, openUpgrade, logCameraSession } = useApp();
+  const { coachModalExercise, openCoachModal, recordCamUse, camRemaining, openUpgrade, logCameraSession } = useApp();
+  const [loading, setLoading] = useState(true);
   const dlgRef = useRef<HTMLDialogElement>(null);
   const vidRef = useRef<HTMLVideoElement>(null);
   const canRef = useRef<HTMLCanvasElement>(null);
@@ -99,11 +111,13 @@ export default function PostureCoachModal() {
       return;
     }
 
-    if (!recordCamUse()) {
+    // Check the quota now, but only count a use once the camera really starts.
+    if (camRemaining <= 0) {
       openCoachModal(null);
       openUpgrade("camera");
       return;
     }
+    setLoading(true);
 
     const k = kindOf(coachModalExercise);
     const cfg = MODES[k];
@@ -127,7 +141,7 @@ export default function PostureCoachModal() {
       voiceRef.current.last = Date.now();
       window.speechSynthesis.cancel();
       const isHi = voiceRef.current.vLang === "hi";
-      const u = new SpeechSynthesisUtterance((isHi && HI_MAP[text]) || text);
+      const u = new SpeechSynthesisUtterance(localise(text, isHi));
       u.lang = isHi ? "hi-IN" : "en-IN";
       window.speechSynthesis.speak(u);
     };
@@ -141,6 +155,11 @@ export default function PostureCoachModal() {
       if (typeof window !== "undefined" && window.speechSynthesis) {
         window.speechSynthesis.cancel();
       }
+      // Free the WASM pose graph; without this every open leaked a model instance.
+      try {
+        pose?.close?.();
+      } catch {}
+      pose = null;
       const st = stateRef.current;
       if (!st.done && !cfg.stat && !cfg.free) {
         st.done = true;
@@ -277,7 +296,7 @@ export default function PostureCoachModal() {
           ctx.lineWidth = 6;
           ctx.lineCap = "round";
           ctx.lineJoin = "round";
-          ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue(isBad ? "--bad" : "--good");
+          ctx.strokeStyle = isBad ? "#ff6b76" : "#3ccb8a";
           ctx.beginPath();
           pts.forEach((pt, idx) => {
             if (idx === 0) ctx.moveTo(pt.x * c.width, pt.y * c.height);
@@ -290,9 +309,14 @@ export default function PostureCoachModal() {
           video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
           audio: false
         });
-        if (!active || !vidRef.current) return;
+        if (!active || !vidRef.current) {
+          stream.getTracks().forEach(t => t.stop());
+          return;
+        }
         vidRef.current.srcObject = stream;
         await vidRef.current.play();
+        recordCamUse();
+        setLoading(false);
         say("Camera is on. Get ready.", true);
 
         const loop = async () => {
@@ -313,6 +337,7 @@ export default function PostureCoachModal() {
             : e?.message || "Camera could not start."
         );
         setTipTone("bad");
+        setLoading(false);
       }
     }
 
@@ -321,59 +346,91 @@ export default function PostureCoachModal() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [coachModalExercise]);
 
-  if (!coachModalExercise) {
-    return <dialog ref={dlgRef} id="coachDlg" />;
-  }
-
-  const k = kindOf(coachModalExercise);
+  const k = coachModalExercise ? kindOf(coachModalExercise) : "free";
   const cfg = MODES[k];
+  const close = () => openCoachModal(null);
+  const showRep = coachModalExercise && !cfg.stat && !cfg.free;
 
   return (
     <dialog
       ref={dlgRef}
-      id="coachDlg"
-      onClose={() => openCoachModal(null)}
+      className="dlg dlg-wide"
+      aria-labelledby="cam-h"
+      onClose={close}
       onClick={e => {
-        if (e.target === dlgRef.current) openCoachModal(null);
+        if (e.target === dlgRef.current) close();
       }}
     >
-      <div className="aiH">
-        <strong>{cfg.n} posture check</strong>
-        <button id="cX" type="button" aria-label="Close" onClick={() => openCoachModal(null)}>
-          ×
-        </button>
-      </div>
-
-      <div className={`camwrap${fitScreen ? " fit" : ""}`}>
-        <video ref={vidRef} id="cv" playsInline muted />
-        <canvas ref={canRef} id="cc" />
-      </div>
-
-      <div className="camstats">
-        {[0, 1, 2, 3].map(idx => (
-          <div key={idx}>
-            <b>{stats[idx]}</b>
-            <span>{cfg.lb[idx] || ""}</span>
+      {coachModalExercise && (
+        <>
+          <div className="dlg-head">
+            <div>
+              <h2 id="cam-h">{coachModalExercise}</h2>
+              <p>{cfg.stat ? "Posture check" : cfg.free ? "Camera on for self-check" : cfg.hold ? "Hold timer with body-line check" : "Rep counter with form feedback"}</p>
+            </div>
+            <button type="button" className="icon-btn" aria-label="Close camera" onClick={close}>
+              <X size={20} />
+            </button>
           </div>
-        ))}
-      </div>
+          <div className="dlg-body">
+            <div className={`cam-stage${fitScreen ? " fit" : ""}`}>
+              <video ref={vidRef} playsInline muted aria-label="Your camera" />
+              <canvas ref={canRef} aria-hidden="true" />
+              {loading && (
+                <div className="cam-loading">
+                  <div className="stack" style={{ ["--gap" as any]: "10px", alignItems: "center" }}>
+                    <span className="spin" aria-hidden="true" />
+                    <span>Starting camera and pose model…</span>
+                  </div>
+                </div>
+              )}
+              {showRep && !loading && (
+                <div className="cam-rep" aria-live="polite">
+                  {stats[0]}
+                  <small>{cfg.hold ? "seconds" : "reps"}</small>
+                </div>
+              )}
+              <div className={`cam-hud ${tipTone}`} role="status" aria-live="polite">
+                <span className="hud-dot" />
+                <span>{tip}</span>
+              </div>
+            </div>
 
-      <p className="camtip" style={{ color: tipTone ? `var(--${tipTone})` : undefined }}>
-        {tip}
-      </p>
+            <div className="cam-stats">
+              {[1, 2, 3, 0].map(idx =>
+                cfg.lb[idx] && !(showRep && idx === 0) ? (
+                  <div key={idx}>
+                    <b>{stats[idx]}</b>
+                    <span>{cfg.lb[idx]}</span>
+                  </div>
+                ) : null
+              )}
+            </div>
 
-      <div className="camtools" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginTop: 8 }}>
-        <label className="vo">
-          <input type="checkbox" checked={voiceOn} onChange={e => setVoiceOn(e.target.checked)} /> Voice tips
-        </label>
-        <select value={vLang} onChange={e => setVLang(e.target.value as "en" | "hi")} aria-label="Voice language" style={{ padding: "6px 10px", borderRadius: 8, border: "1px solid var(--line)", background: "var(--bg)", color: "var(--ink)" }}>
-          <option value="en">English voice</option>
-          <option value="hi">Hinglish voice</option>
-        </select>
-        <button type="button" className="camb" onClick={() => setFitScreen(v => !v)}>
-          {fitScreen ? "Fill screen" : "Fit screen"}
-        </button>
-      </div>
+            <div className="spread" style={{ marginTop: 14, flexWrap: "wrap", gap: 10 }}>
+              <div className="cluster">
+                <button type="button" className="btn btn-quiet btn-sm" aria-pressed={voiceOn} onClick={() => setVoiceOn(v => !v)}>
+                  {voiceOn ? <Volume2 size={16} /> : <VolumeX size={16} />} Voice {voiceOn ? "on" : "off"}
+                </button>
+                <div className="seg" role="group" aria-label="Voice language">
+                  <button type="button" aria-pressed={vLang === "en"} onClick={() => setVLang("en")}>
+                    English
+                  </button>
+                  <button type="button" aria-pressed={vLang === "hi"} onClick={() => setVLang("hi")}>
+                    हिंदी
+                  </button>
+                </div>
+              </div>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setFitScreen(v => !v)}>
+                {fitScreen ? <Maximize2 size={16} /> : <Minimize2 size={16} />} {fitScreen ? "Fill frame" : "Show whole frame"}
+              </button>
+            </div>
+            <p className="xs faint" style={{ marginTop: 10 }}>
+              Video stays on your device. Stop if anything hurts.
+            </p>
+          </div>
+        </>
+      )}
     </dialog>
   );
 }

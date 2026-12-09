@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getRazorpayConfig } from "@/lib/env";
+import { PLANS } from "@/lib/plans";
 import { supabaseAdmin, timingSafeEqualHex } from "@/lib/supabase/server";
 
 export async function POST(req: NextRequest) {
@@ -24,17 +25,29 @@ export async function POST(req: NextRequest) {
 
   const evType = event.event || "";
   const payment = event.payload?.payment?.entity;
+  const order = event.payload?.order?.entity;
   const sub = event.payload?.subscription?.entity;
-  const userId = payment?.notes?.userId || sub?.notes?.userId;
+  const notes = { ...(order?.notes || {}), ...(payment?.notes || {}), ...(sub?.notes || {}) };
+  const userId = String(notes.userId || "");
+  const planId = String(notes.planId || "");
+  const plan = PLANS[planId];
 
-  if (userId && userId !== "guest") {
-    if (evType === "subscription.charged" || evType === "subscription.activated" || evType === "payment.captured") {
-      const expiresAt = new Date(Date.now() + 31 * 86400000).toISOString();
-      const planId = payment?.notes?.planId || sub?.notes?.planId || "pro_monthly";
-      await supabaseAdmin(`profiles?id=eq.${encodeURIComponent(userId)}`, {
-        method: "PATCH",
-        body: { tier: "pro", plan_id: planId, pro_expires_at: expiresAt, updated_at: new Date().toISOString() }
-      });
+  // Only subscription plans grant Pro. Consultation payments (expert_consult*) never do.
+  const grantsPro = Boolean(plan && plan.kind === "subscription");
+
+  if (userId && userId !== "guest" && /^[0-9a-f-]{36}$/i.test(userId)) {
+    if (grantsPro && ["subscription.charged", "subscription.activated", "payment.captured", "order.paid"].includes(evType)) {
+      const cur = await supabaseAdmin(`profiles?id=eq.${encodeURIComponent(userId)}&select=tier,pro_expires_at`);
+      const row = Array.isArray(cur.data) ? cur.data[0] : null;
+      const curExp = row?.pro_expires_at ? new Date(row.pro_expires_at).getTime() : 0;
+      // verify-payment usually ran first; never shorten an expiry it already set.
+      const target = Date.now() + plan.days * 86400000;
+      if (curExp < target - 86400000) {
+        await supabaseAdmin(`profiles?id=eq.${encodeURIComponent(userId)}`, {
+          method: "PATCH",
+          body: { tier: "pro", plan_id: planId, pro_expires_at: new Date(target).toISOString(), updated_at: new Date().toISOString() }
+        });
+      }
     } else if (evType === "subscription.cancelled" || evType === "subscription.halted") {
       await supabaseAdmin(`profiles?id=eq.${encodeURIComponent(userId)}`, {
         method: "PATCH",

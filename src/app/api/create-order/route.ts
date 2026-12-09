@@ -2,7 +2,7 @@ import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { PLANS } from "@/lib/plans";
 import { getRazorpayConfig } from "@/lib/env";
-import { supabaseAdmin } from "@/lib/supabase/server";
+import { getAuthenticatedUser, supabaseAdmin } from "@/lib/supabase/server";
 
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
@@ -10,12 +10,14 @@ export async function POST(req: NextRequest) {
   const plan = PLANS[planId];
   if (!plan) return NextResponse.json({ error: "Invalid planId" }, { status: 400 });
 
+  const authUser = await getAuthenticatedUser(req);
   let finalAmount = plan.amount;
   const couponCode = String(body.couponCode || "").trim().toUpperCase();
   if (couponCode && plan.kind === "subscription") {
     const cr = await supabaseAdmin(`coupons?code=eq.${encodeURIComponent(couponCode)}&limit=1`);
     const c = cr.ok && Array.isArray(cr.data) && cr.data[0];
-    if (c && c.is_active && Number(c.used_count || 0) < Number(c.max_uses || 0)) {
+    const planMatches = !c?.plan_id || c.plan_id === planId || planId.startsWith("pro_");
+    if (c && c.is_active && planMatches && Number(c.used_count || 0) < Number(c.max_uses || 0)) {
       const pct = Math.min(100, Math.max(1, Number(c.discount_pct || 0)));
       if (pct >= 100) {
         return NextResponse.json({ error: "Use /api/redeem-coupon for 100% free coupons." }, { status: 400 });
@@ -54,7 +56,7 @@ export async function POST(req: NextRequest) {
         notes: {
           planId,
           couponCode: couponCode || "",
-          userId: String(body.userId || "guest")
+          userId: String(authUser?.id || "guest")
         }
       })
     });

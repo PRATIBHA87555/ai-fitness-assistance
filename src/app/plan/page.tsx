@@ -1,49 +1,55 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { Camera, Check, Pencil, Play, Printer, ScanLine, Stethoscope, Video } from "lucide-react";
 import { useApp } from "@/context/AppContext";
-import {
-  buildPlan,
-  BuiltPlan,
-  estimateExerciseKcal,
-  HEALTH_NOTES,
-  ProfileAnswers
-} from "@/lib/fitness-engine";
-import { DOC_LABELS, EXPERTS_CATALOG, suggestProfileCare, TRIAGE_COPY } from "@/lib/experts-data";
-import CalculatorWidget from "@/components/CalculatorWidget";
+import { buildPlan, estimateExerciseKcal, HEALTH_NOTES, ProfileAnswers } from "@/lib/fitness-engine";
+import { suggestProfileCare, TRIAGE_COPY } from "@/lib/experts-data";
+import { todaysWorkout } from "@/lib/stats";
+import GuidedSession from "@/components/GuidedSession";
 
-const STEPS = [
+type Field =
+  | { k: keyof ProfileAnswers; l: string; type: "text"; ph?: string }
+  | { k: keyof ProfileAnswers; l: string; type: "num"; min: number; max: number; unit: string }
+  | { k: keyof ProfileAnswers; l: string; type: "one"; o: string[] }
+  | { k: keyof ProfileAnswers; l: string; type: "many"; o: [string, string][] };
+
+const STEPS: { t: string; sub: string; f: Field[] }[] = [
   {
     t: "About you",
+    sub: "We use this to work out your calories and a healthy weight range.",
     f: [
-      { k: "name", l: "Your name", type: "text" },
-      { k: "age", l: "Age (years)", type: "num", min: 14, max: 80 },
-      { k: "gender", l: "Gender", type: "one", o: ["Male", "Female", "Other"] },
-      { k: "height", l: "Height (cm)", type: "num", min: 120, max: 230 },
-      { k: "weight", l: "Weight (kg)", type: "num", min: 30, max: 250 }
+      { k: "name", l: "Your name", type: "text", ph: "What should the coach call you?" },
+      { k: "age", l: "Age", type: "num", min: 14, max: 80, unit: "yrs" },
+      { k: "height", l: "Height", type: "num", min: 120, max: 230, unit: "cm" },
+      { k: "weight", l: "Weight", type: "num", min: 30, max: 250, unit: "kg" },
+      { k: "gender", l: "Gender", type: "one", o: ["Male", "Female", "Other"] }
     ]
   },
   {
-    t: "Your goal",
-    f: [{ k: "goal", l: "What do you want most?", type: "one", o: ["Lose weight", "Build muscle", "Stay fit", "Fix posture"] }]
+    t: "What do you want most?",
+    sub: "Pick the one that matters most right now. You can change it later.",
+    f: [{ k: "goal", l: "Goal", type: "one", o: ["Lose weight", "Build muscle", "Stay fit", "Fix posture"] }]
   },
   {
-    t: "Your training",
+    t: "How you'll train",
+    sub: "Be honest about time. A plan you can keep beats a perfect one you skip.",
     f: [
       { k: "level", l: "Experience", type: "one", o: ["Beginner", "Intermediate"] },
       { k: "days", l: "Workout days per week", type: "one", o: ["3", "4", "5", "6"] },
       { k: "mins", l: "Time per session", type: "one", o: ["20 min", "30 min", "45 min", "60 min"] },
-      { k: "place", l: "Where will you train?", type: "one", o: ["Home, no equipment", "Home, with dumbbells", "Gym"] },
+      { k: "place", l: "Where", type: "one", o: ["Home, no equipment", "Home, with dumbbells", "Gym"] },
       { k: "activity", l: "Your day outside workouts", type: "one", o: ["Mostly sitting", "Light movement", "On my feet a lot"] }
     ]
   },
   {
-    t: "Your health",
+    t: "Anything we should be careful about?",
+    sub: "Your plan swaps out exercises that load a painful joint or raise blood pressure.",
     f: [
       {
         k: "cond",
-        l: "Do any of these apply? Pick all that fit.",
+        l: "Pick all that apply",
         type: "many",
         o: [
           ["knee", "Knee pain"],
@@ -57,17 +63,30 @@ const STEPS = [
           ["none", "None of these"]
         ]
       },
-      { k: "notes", l: "Other injuries or medicines (optional)", type: "text" }
+      { k: "notes", l: "Other injuries or medicines (optional)", type: "text", ph: "e.g. slip disc in 2022, on metformin" }
     ]
   },
   {
-    t: "Your food",
+    t: "What do you eat?",
+    sub: "Meals are Indian home food: dal, roti, sabzi, poha, and the like.",
     f: [
-      { k: "diet", l: "What do you eat?", type: "one", o: ["Vegetarian", "Eggetarian", "Non-vegetarian", "Vegan"] },
-      { k: "allergy", l: "Allergies or foods to avoid", type: "many", o: [["l", "Milk or lactose"], ["g", "Gluten"], ["n", "Nuts"], ["x", "None"]] }
+      { k: "diet", l: "Diet", type: "one", o: ["Vegetarian", "Eggetarian", "Non-vegetarian", "Vegan"] },
+      {
+        k: "allergy",
+        l: "Allergies or foods to avoid",
+        type: "many",
+        o: [
+          ["l", "Milk or lactose"],
+          ["g", "Gluten"],
+          ["n", "Nuts"],
+          ["x", "None"]
+        ]
+      }
     ]
   }
 ];
+
+const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 export default function PlanPage() {
   const {
@@ -84,365 +103,459 @@ export default function PlanPage() {
     showToast
   } = useApp();
 
+  // Editing is explicit, so profile changes during the wizard never bounce back to the plan view.
+  const [editing, setEditing] = useState(false);
   const [stepIdx, setStepIdx] = useState(0);
   const [form, setForm] = useState<ProfileAnswers>({});
   const [err, setErr] = useState("");
-  const [planResult, setPlanResult] = useState<BuiltPlan | null>(null);
   const [activeDay, setActiveDay] = useState(0);
-  const [calcOpen, setCalcOpen] = useState(false);
-
-  // Rest Timer state
-  const [restSec, setRestSec] = useState<number | null>(null);
-  const [restExercise, setRestExercise] = useState("");
+  const [session, setSession] = useState(false);
 
   useEffect(() => {
-    setForm(profile || {});
-    if (savedPlan && profile?.name) {
-      setPlanResult(buildPlan(profile));
+    if (!editing) setForm(profile || {});
+  }, [profile, editing]);
+
+  // Open on today's session, and auto-start it with ?session=1.
+  useEffect(() => {
+    if (!savedPlan) return;
+    const tw = todaysWorkout(savedPlan);
+    if (tw) setActiveDay(tw.idx);
+    if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("session") === "1" && tw?.day) {
+      setSession(true);
     }
-  }, [profile, savedPlan]);
-
-  useEffect(() => {
-    if (restSec === null || restSec <= 0) return;
-    const t = setInterval(() => {
-      setRestSec(prev => {
-        if (prev === null || prev <= 1) {
-          showToast("Rest complete: start your next set.", "✓", "good", 3000);
-          return null;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(t);
-  }, [restSec, showToast]);
+  }, [savedPlan]);
 
   const setField = (k: string, val: any) => {
-    const next = { ...form, [k]: val };
-    setForm(next);
-    updateProfile(next);
+    setErr("");
+    setForm(f => ({ ...f, [k]: val }));
   };
 
   const toggleMulti = (k: string, v: string) => {
     const cur: string[] = Array.isArray((form as any)[k]) ? (form as any)[k] : [];
     const exclusive = v === "none" || v === "x";
-    const nextArr = cur.includes(v)
-      ? cur.filter(x => x !== v)
-      : exclusive
-        ? [v]
-        : [...cur.filter(x => x !== "none" && x !== "x"), v];
+    const nextArr = cur.includes(v) ? cur.filter(x => x !== v) : exclusive ? [v] : [...cur.filter(x => x !== "none" && x !== "x"), v];
     setField(k, nextArr);
   };
 
-  function handleNext() {
-    const s = STEPS[stepIdx];
-    for (const f of s.f as any[]) {
+  function validate(stepI: number) {
+    for (const f of STEPS[stepI].f) {
       const val = (form as any)[f.k];
       if (f.type === "num") {
         const n = Number(val);
-        if (!(n >= f.min && n <= f.max)) {
-          setErr(`${f.l}: enter a number from ${f.min} to ${f.max}.`);
-          return;
-        }
+        if (!(n >= f.min && n <= f.max)) return `${f.l}: enter a number from ${f.min} to ${f.max} ${f.unit}.`;
       }
-      if (f.type === "one" && !val) {
-        setErr(`Please choose: ${f.l}`);
-        return;
-      }
-      if (f.type === "many" && !(Array.isArray(val) && val.length)) {
-        setErr("Please pick at least one option.");
-        return;
-      }
+      if (f.type === "one" && !val) return `Choose your ${f.l.toLowerCase()}.`;
+      if (f.type === "many" && !(Array.isArray(val) && val.length)) return "Pick at least one option, or \"None\".";
+    }
+    return "";
+  }
+
+  function handleNext() {
+    const e = validate(stepIdx);
+    if (e) {
+      setErr(e);
+      return;
     }
     setErr("");
     if (stepIdx < STEPS.length - 1) {
       setStepIdx(i => i + 1);
-      window.scrollTo(0, 0);
-    } else {
-      const built = buildPlan(form);
-      saveBuiltPlan(built);
-      setPlanResult(built);
-      setActiveDay(0);
-      window.scrollTo(0, 0);
+      window.scrollTo({ top: 0 });
+      return;
     }
+    const built = buildPlan(form);
+    updateProfile(form);
+    saveBuiltPlan(built);
+    setEditing(false);
+    setStepIdx(0);
+    const tw = todaysWorkout(built);
+    setActiveDay(tw ? tw.idx : 0);
+    window.scrollTo({ top: 0 });
+    showToast("Your plan is ready.", "✓", "good");
   }
 
   const todayEntry = dailyLogs[todayStr]?.x || {};
   const todayCount = Object.keys(todayEntry).length;
   const todayKcalBurned = Object.values(todayEntry).reduce((a: number, b: any) => a + Number(b || 0), 0);
+  const todayLabel = WEEKDAY[new Date().getDay()];
 
-  if (planResult) {
-    const careTriage = suggestProfileCare(form.cond, planResult.cat, form.age);
-    const dayObj = planResult.wk[activeDay] || planResult.wk[0];
+  const care = useMemo(
+    () => (savedPlan ? suggestProfileCare(profile.cond, savedPlan.cat, profile.age) : null),
+    [savedPlan, profile.cond, profile.age]
+  );
+
+  /* ------------------------------------------------------------------ plan view */
+  if (savedPlan && !editing) {
+    const plan = savedPlan;
+    const dayObj = plan.wk[activeDay] || plan.wk[0];
+    const isTodayTab = dayObj && (dayObj.d === todayLabel || dayObj.d === "Daily");
+    const weight = Number(profile.weight) || 70;
 
     return (
-      <div className="wrap">
-        <div className="card fs-reveal" style={{ marginTop: 24, marginBottom: 40 }} id="app">
-          <div className="res">
-            <h2>{form.name ? `${form.name}’s` : "Your"} plan is ready</h2>
-            <p className="lead" style={{ marginTop: 8 }}>
-              Built for your goal: {(form.goal || "Stay fit").toLowerCase()}. {form.diet}, {form.days} days a week.
+      <div className="shell page">
+        <div className="plan-head">
+          <div className="ph" style={{ marginBottom: 0 }}>
+            <h1>{profile.name ? `${profile.name}'s plan` : "Your plan"}</h1>
+            <p className="lead">
+              {(profile.goal || "Stay fit").replace(/^./, c => c.toUpperCase())}, {profile.days} days a week, {profile.mins} sessions,{" "}
+              {String(profile.diet || "vegetarian").toLowerCase()} meals.
             </p>
+          </div>
+          <div className="cluster no-print">
+            <button type="button" className="btn btn-quiet" onClick={() => window.print()}>
+              <Printer size={17} /> Print
+            </button>
+            <button
+              type="button"
+              className="btn btn-quiet"
+              onClick={() => {
+                setForm(profile || {});
+                setStepIdx(0);
+                setEditing(true);
+                window.scrollTo({ top: 0 });
+              }}
+            >
+              <Pencil size={16} /> Change answers
+            </button>
+          </div>
+        </div>
 
-            {planResult.dr && <div className="note stop">{HEALTH_NOTES.dr}</div>}
+        {plan.dr && (
+          <div className="callout callout-stop" style={{ marginBottom: 20 }}>
+            <Stethoscope size={20} />
+            <div>
+              <strong>Get a doctor&apos;s OK first.</strong> {HEALTH_NOTES.dr}
+            </div>
+          </div>
+        )}
 
-            <div className="stats">
-              <div className="stat"><b>{planResult.kcal}</b>calories a day</div>
-              <div className="stat"><b>{planResult.pro} g</b>protein</div>
-              <div className="stat"><b>{planResult.carb} g</b>carbs</div>
-              <div className="stat"><b>{planResult.fat} g</b>fats</div>
-              <div className="stat"><b>{planResult.bmi}</b>BMI, {planResult.cat}</div>
+        <div className="panel metric-row" style={{ marginBottom: 20 }}>
+          <div className="metric">
+            <span className="num">{plan.kcal}</span>
+            <span className="cap">calories a day</span>
+          </div>
+          <div className="metric">
+            <span className="num">
+              {plan.pro}
+              <span className="unit">g</span>
+            </span>
+            <span className="cap">protein</span>
+          </div>
+          <div className="metric">
+            <span className="num">
+              {plan.carb}
+              <span className="unit">g</span>
+            </span>
+            <span className="cap">carbs</span>
+          </div>
+          <div className="metric">
+            <span className="num">
+              {plan.fat}
+              <span className="unit">g</span>
+            </span>
+            <span className="cap">fat</span>
+          </div>
+          <div className="metric">
+            <span className="num">{plan.bmi}</span>
+            <span className="cap">BMI, {plan.cat.toLowerCase()}</span>
+          </div>
+        </div>
+
+        <div className="plan-layout">
+          <div className="stack" style={{ ["--gap" as any]: "20px" }}>
+            <section className="panel" aria-labelledby="wk-h">
+              <div className="panel-head">
+                <div>
+                  <h2 id="wk-h" style={{ fontSize: "1.35rem" }}>
+                    Workouts
+                  </h2>
+                  <p>Tick each exercise as you finish it. Ticks reset every day.</p>
+                </div>
+              </div>
+
+              <div className="day-tabs" role="tablist" aria-label="Choose a day">
+                {plan.wk.map((d, j) => {
+                  const today = d.d === todayLabel || d.d === "Daily";
+                  return (
+                    <button
+                      key={d.d}
+                      type="button"
+                      role="tab"
+                      aria-selected={j === activeDay}
+                      className={`day-tab${today ? " is-today" : ""}`}
+                      onClick={() => setActiveDay(j)}
+                    >
+                      {d.d}
+                      <small>{today ? "Today" : `${d.x.length} moves`}</small>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {dayObj && (
+                <div role="tabpanel">
+                  <div className="spread" style={{ marginBottom: 4 }}>
+                    <h3>{dayObj.n}</h3>
+                    <button type="button" className={`btn btn-sm no-print ${isTodayTab ? "btn-accent" : "btn-quiet"}`} onClick={() => setSession(true)}>
+                      <Play size={16} /> {isTodayTab ? "Start guided" : "Do this one"}
+                    </button>
+                  </div>
+                  <div>
+                    {dayObj.x.map(([exName, rx]) => {
+                      const done = hasExerciseToday(exName);
+                      const kcal = estimateExerciseKcal(exName, rx, weight);
+                      return (
+                        <div key={exName} className={`ex-row${done ? " done" : ""}`}>
+                          <button
+                            type="button"
+                            className="tick"
+                            aria-pressed={done}
+                            aria-label={done ? `Mark ${exName} not done` : `Mark ${exName} done`}
+                            onClick={() => {
+                              const on = toggleExerciseDone(exName, rx);
+                              if (on) showToast(`${exName} done, about ${kcal} kcal.`, "✓", "good", 2200);
+                            }}
+                          >
+                            <Check size={20} strokeWidth={3} />
+                          </button>
+                          <div>
+                            <div className="ex-name">{exName}</div>
+                            <div className="ex-meta">
+                              <span className="tnum">{rx}</span>
+                              <span className="faint">about {kcal} kcal</span>
+                            </div>
+                          </div>
+                          <div className="ex-acts no-print">
+                            <button type="button" className="icon-btn" aria-label={`Watch how to do ${exName}`} title="Watch demo" onClick={() => openDemoModal(exName)}>
+                              <Video size={18} />
+                            </button>
+                            <button type="button" className="icon-btn" aria-label={`Check form for ${exName} with camera`} title="Check form" onClick={() => openCoachModal(exName)}>
+                              <Camera size={18} />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {todayCount > 0 && (
+                    <p className="small muted" style={{ marginTop: 12 }}>
+                      Today: {todayCount} exercise{todayCount > 1 ? "s" : ""} done, about {todayKcalBurned} kcal burned (estimate for {weight} kg).
+                    </p>
+                  )}
+                </div>
+              )}
+            </section>
+
+            <section className="panel" aria-labelledby="meal-h">
+              <div className="panel-head">
+                <div>
+                  <h2 id="meal-h" style={{ fontSize: "1.35rem" }}>
+                    Meals
+                  </h2>
+                  <p>Pick one option for each meal. Keep the portion close to the calories shown.</p>
+                </div>
+                <Link href="/scanner" className="btn btn-quiet btn-sm no-print">
+                  <ScanLine size={16} /> Scan a meal
+                </Link>
+              </div>
+              {plan.meals.map(m => (
+                <div key={m.s} className="meal-block">
+                  <div className="spread">
+                    <b>{m.s}</b>
+                    <span className="pill">about {m.k} kcal</span>
+                  </div>
+                  <ul>
+                    {m.o.map(x => (
+                      <li key={x}>{x}</li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </section>
+          </div>
+
+          <aside className="stack" style={{ ["--gap" as any]: "20px" }}>
+            <div className="panel">
+              <h3 style={{ marginBottom: 8 }}>Your weight</h3>
+              <p className="small" style={{ marginBottom: 10 }}>
+                {plan.ws.msg}
+              </p>
+              <dl className="kv">
+                <dt>Healthy range for you</dt>
+                <dd className="tnum">
+                  {plan.ws.lo} to {plan.ws.hi} kg
+                </dd>
+                <dt>BMI</dt>
+                <dd className="tnum">
+                  {plan.bmi} ({plan.cat})
+                </dd>
+              </dl>
+              <p className="xs faint" style={{ marginTop: 10 }}>
+                Uses Asian BMI cut-offs. BMI can mislead if you carry a lot of muscle.
+              </p>
             </div>
 
-            {careTriage && (
-              <div className="hwrap">
-                <h3>Doctor and trainer advice</h3>
-                <div className={`hcard ${careTriage.lv}`}>
-                  <b>{TRIAGE_COPY.en[careTriage.lv][0]}</b>
-                  <p>{TRIAGE_COPY.en[careTriage.lv][1]}</p>
-                  {TRIAGE_COPY.en[careTriage.lv][2] && <p>{TRIAGE_COPY.en[careTriage.lv][2]}</p>}
-                  <div className="hbs">
-                    {EXPERTS_CATALOG.doctors
-                      .filter(d => d.sp.some(s => careTriage.doc.includes(s)))
-                      .slice(0, 2)
-                      .map((d, i) => (
-                        <span key={i} className="hb off">
-                          {d.n} ({d.sp.map(s => DOC_LABELS[s]).filter(Boolean).slice(0, 1).join("")})
-                        </span>
-                      ))}
-                    <Link className="hb" href="/experts">
-                      See all doctors and trainers
+            {plan.notes.length > 0 && !plan.dr && (
+              <div className="panel">
+                <h3 style={{ marginBottom: 10 }}>Adjusted for your health</h3>
+                <ul className="stack" style={{ ["--gap" as any]: "8px", paddingLeft: 18, margin: 0 }}>
+                  {plan.notes.map((n, i) => (
+                    <li key={i} className="small">
+                      {n}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {care && (
+              <div className="callout callout-warn">
+                <Stethoscope size={20} />
+                <div className="stack" style={{ ["--gap" as any]: "8px" }}>
+                  <strong>{TRIAGE_COPY.en[care.lv][0]}</strong>
+                  <span className="small">{TRIAGE_COPY.en[care.lv][1]}</span>
+                  <div className="cluster no-print">
+                    <Link className="btn btn-sm" href="/experts?cat=physio">
+                      Find a physio nearby
+                    </Link>
+                    <Link className="btn btn-quiet btn-sm" href="/experts?cat=doctor">
+                      Find a doctor
                     </Link>
                   </div>
                 </div>
               </div>
             )}
 
-            <div className="note">
-              <strong>
-                Weight status: {planResult.cat} (BMI {planResult.bmi})
-              </strong>
-              <br />
-              {planResult.ws.msg}
-              <br />
-              <small>Asian BMI ranges used. BMI can mislead if you have a lot of muscle.</small>
-            </div>
-
-            {planResult.notes.length > 0 && !planResult.dr && (
-              <>
-                <h3>Health notes</h3>
-                {planResult.notes.map((n, i) => (
-                  <div key={i} className="note">
-                    {n}
-                  </div>
-                ))}
-              </>
-            )}
-
-            <h3>Workout plan</h3>
-            <div className="chips" role="group" aria-label="Choose a day">
-              {planResult.wk.map((d, j) => (
-                <button key={d.d} type="button" className="chip" aria-pressed={j === activeDay} onClick={() => setActiveDay(j)}>
-                  {d.d}
-                </button>
-              ))}
-            </div>
-
-            {dayObj && (
-              <div id="day">
-                <p style={{ margin: "14px 0 4px" }}>
-                  <strong>{dayObj.n}</strong>
-                </p>
-                {dayObj.x.map(([exName, rx]) => {
-                  const done = hasExerciseToday(exName);
-                  const kcal = estimateExerciseKcal(exName, rx, Number(form.weight) || 70);
-                  return (
-                    <div key={exName} className="ex">
-                      <div>
-                        {exName}
-                        <div className="exb">
-                          <button type="button" className="camb" onClick={() => openDemoModal(exName)}>
-                            Video
-                          </button>
-                          <button type="button" className="camb" onClick={() => openCoachModal(exName)}>
-                            Camera
-                          </button>
-                          <button
-                            type="button"
-                            className="camb done"
-                            aria-pressed={done}
-                            onClick={() => {
-                              const on = toggleExerciseDone(exName, rx);
-                              if (on) {
-                                showToast(`Completed: ${exName}`, "✓", "good");
-                                setRestExercise(exName);
-                                setRestSec(60);
-                              }
-                            }}
-                          >
-                            {done ? "✓ Done" : "Mark done"}
-                          </button>
-                        </div>
-                      </div>
-                      <span>
-                        {rx}
-                        <small className="kc">about {kcal} kcal</small>
-                      </span>
-                    </div>
-                  );
-                })}
-
-                <div className="note" id="daySum">
-                  {todayCount ? (
-                    <>
-                      <strong>
-                        Today: {todayCount} exercise{todayCount > 1 ? "s" : ""} done, about {todayKcalBurned} kcal burned.
-                      </strong>
-                      <br />
-                      <small>Estimate based on your weight ({Number(form.weight) || 70} kg).</small>
-                    </>
-                  ) : (
-                    'Tap "Mark done" after each exercise to track calories burned and your streak.'
-                  )}
-                </div>
-              </div>
-            )}
-
-            <h3>Meal plan</h3>
-            <p className="lead" style={{ fontSize: "0.95rem" }}>
-              Pick one option per meal. Portion size should match the calories shown.
-            </p>
-            <div style={{ margin: "10px 0 14px" }}>
-              <Link className="btn ghost" href="/scanner" style={{ padding: "10px 18px", fontSize: "0.88rem" }}>
-                Snap Meal Photo to Check Calories &amp; Safety &rarr;
-              </Link>
-            </div>
-
-            {planResult.meals.map(m => (
-              <div key={m.s} className="meal">
-                <strong>{m.s}</strong> <span className="tag">about {m.k} kcal</span>
-                <ul>
-                  {m.o.map(x => (
-                    <li key={x}>{x}</li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-
-            <details className="fs-calc-details" open={calcOpen} onToggle={e => setCalcOpen((e.target as HTMLDetailsElement).open)}>
-              <summary>Heart Rate Zones, TDEE Macros &amp; Asian BMI Calculator</summary>
-              {calcOpen && (
-                <div style={{ marginTop: 14 }}>
-                  <CalculatorWidget />
-                </div>
-              )}
-            </details>
-
-            <div className="acts">
-              <button type="button" className="btn" onClick={() => window.print()}>
-                Print or save as PDF
-              </button>
-              <button
-                type="button"
-                className="btn ghost"
-                onClick={() => {
-                  setPlanResult(null);
-                  setStepIdx(0);
-                }}
-              >
-                Change my answers
-              </button>
-            </div>
-          </div>
+            <Link href="/calculator" className="panel no-print" style={{ display: "block", color: "var(--ink)" }}>
+              <b>BMI, calorie and heart-rate calculator</b>
+              <span className="li-sub" style={{ display: "block" }}>
+                Try other weights or goals and see how your numbers change.
+              </span>
+            </Link>
+          </aside>
         </div>
 
-        {restSec !== null && (
-          <div className="card" style={{ position: "fixed", bottom: 84, right: 20, zIndex: 80, width: 260, padding: "14px 16px" }}>
-            <small style={{ color: "var(--muted)" }}>REST TIMER · {restExercise}</small>
-            <div style={{ fontSize: "1.6rem", fontWeight: 800, color: "var(--brand)", margin: "4px 0" }}>{restSec}s</div>
-            <div style={{ display: "flex", gap: 6 }}>
-              <button type="button" className="camb" onClick={() => setRestSec(s => (s || 0) + 15)}>
-                +15s
-              </button>
-              <button type="button" className="camb" onClick={() => setRestSec(null)}>
-                Skip
-              </button>
-            </div>
-          </div>
-        )}
+        {session && dayObj && <GuidedSession title={dayObj.n} exercises={dayObj.x} onClose={() => setSession(false)} />}
       </div>
     );
   }
 
+  /* ------------------------------------------------------------------ wizard */
   const s = STEPS[stepIdx];
-  const pct = Math.round((stepIdx / STEPS.length) * 100);
+  const numFields = s.f.filter(f => f.type === "num");
+  const otherFields = s.f.filter(f => f.type !== "num");
+
+  const renderField = (f: Field) => {
+    const id = `f-${String(f.k)}`;
+    if (f.type === "text") {
+      return (
+        <div key={id}>
+          <label className="lbl" htmlFor={id}>
+            {f.l}
+          </label>
+          <input id={id} className="input" type="text" placeholder={f.ph} value={String((form as any)[f.k] || "")} onChange={e => setField(f.k as string, e.target.value)} />
+        </div>
+      );
+    }
+    if (f.type === "num") {
+      return (
+        <div key={id}>
+          <label className="lbl" htmlFor={id}>
+            {f.l}
+          </label>
+          <div className="with-unit">
+            <input
+              id={id}
+              className="input tnum"
+              type="number"
+              inputMode="decimal"
+              min={f.min}
+              max={f.max}
+              value={String((form as any)[f.k] ?? "")}
+              onChange={e => setField(f.k as string, e.target.value)}
+            />
+            <span className="u">{f.unit}</span>
+          </div>
+        </div>
+      );
+    }
+    const many = f.type === "many";
+    return (
+      <div key={id}>
+        <div className="lbl" id={`${id}-l`}>
+          {f.l}
+        </div>
+        <div className="opts" role="group" aria-labelledby={`${id}-l`}>
+          {(f.o as any[]).map(opt => {
+            const v = Array.isArray(opt) ? opt[0] : opt;
+            const lbl = Array.isArray(opt) ? opt[1] : opt;
+            const pressed = many ? ((form as any)[f.k] || []).includes(v) : (form as any)[f.k] === v;
+            return (
+              <button
+                key={v}
+                type="button"
+                className="opt"
+                aria-pressed={pressed}
+                onClick={() => (many ? toggleMulti(f.k as string, v) : setField(f.k as string, v))}
+              >
+                {lbl}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
 
   return (
-    <div className="wrap">
-      <div className="card fs-reveal" style={{ marginTop: 24, marginBottom: 48 }} id="app">
-        <div className="bar" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-          <i style={{ width: `${pct + 8}%` }} />
+    <div className="shell page">
+      <div className="wizard">
+        <div className="wizard-steps" role="progressbar" aria-valuemin={1} aria-valuemax={STEPS.length} aria-valuenow={stepIdx + 1} aria-label={`Step ${stepIdx + 1} of ${STEPS.length}`}>
+          {STEPS.map((_, i) => (
+            <span key={i} className={i < stepIdx ? "done" : i === stepIdx ? "cur" : ""} />
+          ))}
         </div>
-        <p className="sm">
+        <p className="small muted" style={{ marginBottom: 6 }}>
           Step {stepIdx + 1} of {STEPS.length}
         </p>
-        <h2>{s.t}</h2>
-
-        {s.f.map((f: any) => (
-          <div key={f.k} className="fld">
-            <div className="lb">{f.l}</div>
-            {f.type === "text" && (
-              <input type="text" value={String((form as any)[f.k] || "")} onChange={e => setField(f.k, e.target.value)} />
-            )}
-            {f.type === "num" && (
-              <input
-                type="number"
-                inputMode="decimal"
-                value={String((form as any)[f.k] || "")}
-                onChange={e => setField(f.k, e.target.value)}
-              />
-            )}
-            {(f.type === "one" || f.type === "many") && (
-              <div className="chips" role="group" aria-label={f.l}>
-                {f.o.map((opt: any) => {
-                  const v = Array.isArray(opt) ? opt[0] : opt;
-                  const lbl = Array.isArray(opt) ? opt[1] : opt;
-                  const pressed =
-                    f.type === "many"
-                      ? ((form as any)[f.k] || []).includes(v)
-                      : (form as any)[f.k] === v;
-                  return (
-                    <button
-                      key={v}
-                      type="button"
-                      className="chip"
-                      aria-pressed={pressed}
-                      onClick={() => (f.type === "many" ? toggleMulti(f.k, v) : setField(f.k, v))}
-                    >
-                      {lbl}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        ))}
-
-        <p className="err" role="alert">
-          {err}
-        </p>
-
-        <div className="nav2">
-          {stepIdx > 0 ? (
-            <button type="button" className="btn ghost" onClick={() => setStepIdx(i => i - 1)}>
-              Back
-            </button>
-          ) : (
-            <span />
-          )}
-          <button type="button" className="btn" onClick={handleNext}>
-            {stepIdx === STEPS.length - 1 ? "Make my plan" : "Next"}
-          </button>
+        <div className="ph" style={{ marginBottom: 26 }}>
+          <h1>{s.t}</h1>
+          <p className="lead">{s.sub}</p>
         </div>
+
+        <form
+          className="wizard-q"
+          onSubmit={e => {
+            e.preventDefault();
+            handleNext();
+          }}
+        >
+          {otherFields.filter(f => f.k === "name").map(renderField)}
+          {numFields.length > 0 && <div className="num-field">{numFields.map(renderField)}</div>}
+          {otherFields.filter(f => f.k !== "name").map(renderField)}
+
+          {err && (
+            <p className="err-text" role="alert">
+              {err}
+            </p>
+          )}
+
+          <div className="wizard-nav">
+            {stepIdx > 0 ? (
+              <button type="button" className="btn btn-quiet" onClick={() => setStepIdx(i => i - 1)}>
+                Back
+              </button>
+            ) : savedPlan ? (
+              <button type="button" className="btn btn-quiet" onClick={() => setEditing(false)}>
+                Cancel
+              </button>
+            ) : (
+              <span />
+            )}
+            <button type="submit" className="btn btn-lg">
+              {stepIdx === STEPS.length - 1 ? (savedPlan ? "Rebuild my plan" : "Make my plan") : "Next"}
+            </button>
+          </div>
+        </form>
       </div>
     </div>
   );

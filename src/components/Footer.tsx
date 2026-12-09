@@ -1,52 +1,54 @@
 import Link from "next/link";
+import { Wordmark } from "@/components/Brand";
 
 export default function Footer() {
   return (
-    <footer className="fs-footer">
-      <div className="wrap">
-        <div className="fs-footer-grid">
-          <div className="fs-footer-brand">
-            <Link className="logo" href="/">
-              Fit<b>Saathi</b>
+    <footer className="footer">
+      <div className="shell">
+        <div className="footer-grid">
+          <div className="stack" style={{ ["--gap" as any]: "14px" }}>
+            <Link className="brand" href="/">
+              <Wordmark />
             </Link>
-            <p className="fs-footer-desc">
-              Structured workouts, Indian macro coaching, and injury-safe recovery guidance built around your health profile.
+            <p style={{ maxWidth: "36ch" }}>
+              Workouts, Indian meals and a coach that speaks Hindi and English, planned around your body&apos;s limits.
             </p>
-            <div className="fs-footer-badges">
-              <span>Razorpay Secured</span>
-              <span>Supabase Cloud Sync</span>
-            </div>
           </div>
 
-          <div className="fs-footer-col">
-            <h4>Training</h4>
-            <Link href="/plan">Workout &amp; Meal Plan</Link>
-            <Link href="/scanner">AI Meal Scanner</Link>
-            <Link href="/demos">Exercise Videos</Link>
-            <Link href="/calculator">TDEE &amp; BMI Calculator</Link>
+          <div>
+            <h4>Train</h4>
+            <nav aria-label="Train">
+              <Link href="/today">Today</Link>
+              <Link href="/plan">Workout and meal plan</Link>
+              <Link href="/demos">Exercise videos</Link>
+              <Link href="/progress">Progress</Link>
+            </nav>
           </div>
 
-          <div className="fs-footer-col">
-            <h4>Care &amp; Account</h4>
-            <Link href="/progress">Progress &amp; Hydration</Link>
-            <Link href="/nutrition">Indian Nutrition</Link>
-            <Link href="/experts">Nearby Specialists</Link>
-            <Link href="/profile">My Profile</Link>
-            <Link href="/pricing">Pricing &amp; Pro</Link>
+          <div>
+            <h4>Eat and recover</h4>
+            <nav aria-label="Eat and recover">
+              <Link href="/scanner">Food photo scanner</Link>
+              <Link href="/nutrition">Indian protein foods</Link>
+              <Link href="/calculator">Calorie and BMI calculator</Link>
+              <Link href="/experts">Doctors, physios and gyms</Link>
+            </nav>
           </div>
 
-          <div className="fs-footer-safety">
-            <h4>Safety Advisory</h4>
+          <div>
+            <h4>Health note</h4>
             <p>
-              FitSaathi provides structured fitness guidance, not medical diagnosis. Consult a physician before starting if you
-              have cardiovascular conditions, pregnancy, diabetes complications, or recent surgery.
+              FitSaathi gives fitness guidance, not a medical diagnosis. Check with a doctor before training if you have a heart
+              condition, are pregnant, have diabetes complications or had recent surgery. In an emergency call 112.
             </p>
           </div>
         </div>
 
-        <div className="fs-footer-bottom">
-          <span>&copy; {new Date().getFullYear()} FitSaathi · Personalized Indian Fitness &amp; Nutrition</span>
-          <span>English · Hindi · Hinglish</span>
+        <div className="footer-base">
+          <span>&copy; {new Date().getFullYear()} FitSaathi</span>
+          <span>
+            <Link href="/pricing">Pricing</Link> &nbsp; <Link href="/profile">Account</Link>
+          </span>
         </div>
       </div>
     </footer>

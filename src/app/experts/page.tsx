@@ -1,364 +1,427 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Clock, ExternalLink, Globe, HeartPulse, LocateFixed, MapPin, Navigation, Phone, Search, Share2, ShieldPlus, Star, Video } from "lucide-react";
 import { useApp } from "@/context/AppContext";
-import { CONCERN_FILTERS, DOC_LABELS, EXPERTS_CATALOG, suggestProfileCare } from "@/lib/experts-data";
 
-interface NearbyPlace {
+type Place = {
   name: string;
   category: string;
+  catKey?: string;
   matchTag?: string;
-  rating?: string;
-  address: string;
-  hours?: string;
+  address?: string;
   phone?: string;
+  hours?: string;
   website?: string;
+  rating?: number;
   distanceKm?: number | null;
-  mapsUrl: string;
+  lat?: number | null;
+  lng?: number | null;
+  mapsUrl?: string;
+  source?: string;
+};
+
+const CATS: [string, string][] = [
+  ["all", "Everything"],
+  ["physio", "Physiotherapists"],
+  ["doctor", "Doctors and clinics"],
+  ["gym", "Gyms"],
+  ["yoga", "Yoga studios"],
+  ["trainer", "Trainers and fitness studios"],
+  ["dietitian", "Dietitians"],
+  ["hospital", "Hospitals"],
+  ["lab", "Diagnostic labs"],
+  ["pharmacy", "Pharmacies"],
+  ["park", "Parks and tracks"]
+];
+
+const RADII = [3, 5, 8, 15];
+
+const COND_MAP: Record<string, string> = { knee: "knee pain", back: "back pain", shoulder: "shoulder injury", bp: "high blood pressure", diabetes: "diabetes", thyroid: "thyroid", asthma: "asthma" };
+
+function mapEmbed(lat: number, lng: number, km: number, marker?: { lat: number; lng: number } | null) {
+  const dLat = km / 111;
+  const dLng = km / (111 * Math.cos((lat * Math.PI) / 180));
+  const bbox = [lng - dLng, lat - dLat, lng + dLng, lat + dLat].map(v => v.toFixed(5)).join(",");
+  const m = marker || { lat, lng };
+  return `https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${m.lat.toFixed(5)},${m.lng.toFixed(5)}`;
 }
 
-const NEARBY_CATS = [
-  ["all", "All Nearby"],
-  ["doctor", "Doctors & Clinics"],
-  ["physio", "Physiotherapists"],
-  ["trainer", "Personal Trainers"],
-  ["gym", "Gyms & Studios"]
-] as const;
-
 export default function ExpertsPage() {
-  const { profile, savedPlan, authToken, isPro, startCheckout, bookings, addBooking, setAiOpen } = useApp();
+  const { profile, authToken, showToast } = useApp();
 
-  // Nearby search state
-  const [cityInput, setCityInput] = useState("");
-  const [activeCat, setActiveCat] = useState("all");
-  const [statusText, setStatusText] = useState("");
-  const [sourceBadge, setSourceBadge] = useState("");
-  const [aiTip, setAiTip] = useState("");
-  const [places, setPlaces] = useState<NearbyPlace[]>([]);
-  const [currentCity, setCurrentCity] = useState("");
-  const [searching, setSearching] = useState(false);
-  const [searchErr, setSearchErr] = useState("");
+  const [cat, setCat] = useState("physio");
+  const [radius, setRadius] = useState(8);
+  const [cityQ, setCityQ] = useState("");
+  const [loc, setLoc] = useState<{ lat: number | null; lng: number | null; city: string } | null>(null);
+  const [places, setPlaces] = useState<Place[]>([]);
+  const [tip, setTip] = useState("");
+  const [source, setSource] = useState("");
+  const [loading, setLoading] = useState<"" | "gps" | "city">("");
+  const [error, setError] = useState("");
+  const [sel, setSel] = useState<number | null>(null);
+  const [filter, setFilter] = useState("");
 
-  // Online Experts directory state
-  const [dirTab, setDirTab] = useState<"d" | "t">("d");
-  const [concernIdx, setConcernIdx] = useState(0);
+  const conditions = useMemo(() => (Array.isArray(profile.cond) ? profile.cond.filter(c => COND_MAP[c]) : []), [profile.cond]);
 
+  const search = useCallback(
+    async (opts: { lat?: number; lng?: number; city?: string; category?: string; radiusKm?: number }) => {
+      const category = opts.category || cat;
+      setLoading(opts.lat != null ? "gps" : "city");
+      setError("");
+      setSel(null);
+      try {
+        const headers: Record<string, string> = { "Content-Type": "application/json" };
+        if (authToken) headers.Authorization = "Bearer " + authToken;
+        const r = await fetch("/api/nearby-experts", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ lat: opts.lat, lng: opts.lng, city: opts.city, category, radiusKm: opts.radiusKm || radius, conditions })
+        });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) {
+          setError(j.error || "Search didn't work. Try again in a moment.");
+          setPlaces([]);
+          return;
+        }
+        setPlaces(Array.isArray(j.places) ? j.places : []);
+        setTip(j.aiTip || "");
+        setSource(j.source || "");
+        const nextLoc = { lat: j.lat ?? null, lng: j.lng ?? null, city: j.city || opts.city || "" };
+        setLoc(nextLoc);
+        try {
+          localStorage.setItem("fs_loc", JSON.stringify(nextLoc));
+        } catch {}
+      } catch {
+        setError("You seem to be offline. Check your connection and try again.");
+      } finally {
+        setLoading("");
+      }
+    },
+    [authToken, cat, conditions, radius]
+  );
+
+  // Restore the last place searched, and honour ?cat=.
   useEffect(() => {
+    let startCat = cat;
     try {
-      const saved = JSON.parse(localStorage.getItem("fs_last_loc") || "null");
-      if (saved?.city) setCityInput(saved.city);
-      if (saved?.lat && saved?.lng) {
-        searchNearby({ lat: saved.lat, lng: saved.lng, city: saved.city }, "all");
+      const q = new URLSearchParams(window.location.search).get("cat");
+      if (q && CATS.some(([k]) => k === q)) {
+        startCat = q;
+        setCat(q);
+      }
+      const saved = JSON.parse(localStorage.getItem("fs_loc") || "null");
+      if (saved && (saved.lat != null || saved.city)) {
+        setLoc(saved);
+        setCityQ(saved.lat == null ? saved.city : "");
+        search(saved.lat != null ? { lat: saved.lat, lng: saved.lng, city: saved.city, category: startCat } : { city: saved.city, category: startCat });
       }
     } catch {}
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
-    const pr = suggestProfileCare(profile.cond, savedPlan?.ws?.cat, profile.age);
-    if (pr) {
-      const idx = CONCERN_FILTERS.findIndex((g, j) => j > 0 && g[1] && g[1].some(s => pr.doc.includes(s)));
-      if (idx > 0) setConcernIdx(idx);
-    }
-  }, [profile, savedPlan]);
-
-  async function searchNearby(payload: { lat?: number; lng?: number; city?: string }, catOverride?: string) {
-    const cat = catOverride ?? activeCat;
-    setSearching(true);
-    setSearchErr("");
-    setStatusText("Searching verified specialists and studios nearby...");
-    setAiTip("");
-
-    const hdr: Record<string, string> = { "Content-Type": "application/json" };
-    if (authToken) hdr.Authorization = "Bearer " + authToken;
-
-    try {
-      const r = await fetch("/api/nearby-experts", {
-        method: "POST",
-        headers: hdr,
-        body: JSON.stringify({ ...payload, category: cat, conditions: profile.cond || [] })
-      });
-      const j = await r.json();
-      if (!r.ok) {
-        setSearchErr(j.error || "Could not fetch nearby places.");
-        setStatusText("");
-        setPlaces([]);
-        return;
-      }
-
-      try {
-        localStorage.setItem("fs_last_loc", JSON.stringify({ city: j.city, lat: j.lat, lng: j.lng }));
-      } catch {}
-      if (j.city && !cityInput) setCityInput(j.city);
-      setCurrentCity(j.city || "Your area");
-      setSourceBadge(j.source || "");
-      setPlaces(j.places || []);
-      setAiTip(j.aiTip || "");
-      setStatusText("");
-    } catch {
-      setSearchErr("Live directory search temporarily unavailable. Use Google Maps directly below.");
-      setStatusText("");
-    } finally {
-      setSearching(false);
-    }
-  }
-
-  function handleUseGps() {
+  function locateMe() {
     if (!navigator.geolocation) {
-      setSearchErr("GPS not supported in this browser. Type your city above.");
+      setError("This browser can't share location. Type your city or pincode instead.");
       return;
     }
-    setSearchErr("");
-    setStatusText("Detecting your GPS coordinates...");
+    setLoading("gps");
     navigator.geolocation.getCurrentPosition(
-      pos => {
-        setCityInput("");
-        searchNearby({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+      pos => search({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+      err => {
+        setLoading("");
+        setError(
+          err.code === 1
+            ? "Location is blocked for this site. Allow it in your browser settings, or type your city or pincode."
+            : "Couldn't get your location. Type your city or pincode instead."
+        );
       },
-      () => {
-        setStatusText("");
-        setSearchErr("Location permission declined. Enter your city or pincode above instead.");
-      },
-      { enableHighAccuracy: false, timeout: 10000 }
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 120000 }
     );
   }
 
-  const fee = isPro ? 239 : 299;
-  const g = CONCERN_FILTERS[concernIdx] || CONCERN_FILTERS[0];
-  const filteredExperts =
-    dirTab === "d"
-      ? EXPERTS_CATALOG.doctors.filter(e => !g[1] || e.sp.some(s => g[1]!.includes(s)))
-      : EXPERTS_CATALOG.trainers.filter(e => !g[2] || e.sp.some(s => g[2]!.includes(s) || s === "general"));
+  function changeCat(k: string) {
+    setCat(k);
+    if (loc && (loc.lat != null || loc.city)) search(loc.lat != null ? { lat: loc.lat!, lng: loc.lng!, city: loc.city, category: k } : { city: loc.city, category: k });
+  }
+
+  function changeRadius(km: number) {
+    setRadius(km);
+    if (loc && loc.lat != null) search({ lat: loc.lat, lng: loc.lng!, city: loc.city, radiusKm: km });
+  }
+
+  async function share(p: Place) {
+    const url = p.mapsUrl || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.name + " " + (p.address || ""))}`;
+    const text = `${p.name}${p.address ? `, ${p.address}` : ""}${p.phone ? `. Phone: ${p.phone}` : ""}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: p.name, text, url });
+        return;
+      }
+      await navigator.clipboard.writeText(`${text}\n${url}`);
+      showToast("Copied the address and map link.", "✓", "good");
+    } catch {}
+  }
+
+  const shown = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    return q ? places.filter(p => `${p.name} ${p.category} ${p.address || ""}`.toLowerCase().includes(q)) : places;
+  }, [places, filter]);
+
+  const selPlace = sel != null ? shown[sel] : null;
+  const center = loc && loc.lat != null ? { lat: loc.lat, lng: loc.lng! } : null;
+  const mapSrc = center
+    ? mapEmbed(
+        selPlace?.lat != null ? selPlace.lat! : center.lat,
+        selPlace?.lng != null ? selPlace.lng! : center.lng,
+        selPlace?.lat != null ? 1.2 : Math.min(radius, 6),
+        selPlace?.lat != null ? { lat: selPlace.lat!, lng: selPlace.lng! } : center
+      )
+    : "";
+  const catLabel = CATS.find(([k]) => k === cat)?.[1] || "Places";
+  const gmapsSearch = `https://www.google.com/maps/search/${encodeURIComponent(`${cat === "all" ? "physiotherapist" : catLabel} near ${loc?.city || "me"}`)}`;
 
   return (
-    <div className="wrap">
-      <section style={{ padding: "28px 0 60px" }}>
-        <div className="fs-page-head fs-reveal">
-          <span className="eyebrow">Care &amp; Training Directory</span>
-          <h1>Doctors, Physiotherapists &amp; Gyms.</h1>
-          <p className="lead">Find real clinics, physiotherapists, and studios near your live location, or book online specialists.</p>
-        </div>
+    <div className="shell page">
+      <div className="ph">
+        <h1>Find care near you</h1>
+        <p className="lead">Physios, doctors, gyms, yoga studios, labs and more, sorted by distance. Call or get directions in one tap.</p>
+      </div>
 
-        <div id="nearbyMount" className="fs-reveal" style={{ margin: "20px 0 28px" }}>
-          <div className="card fs-nearby-card">
-            <div className="fs-nearby-head">
-              <div>
-                <span className="eyebrow" style={{ marginBottom: 6 }}>Location &amp; Care Directory</span>
-                <h3>Real Doctors, Physiotherapists &amp; Gyms Near You</h3>
-                <p className="lead" style={{ fontSize: "0.92rem", marginTop: 4 }}>
-                  Detect your live location or enter your city/pincode to locate verified clinics, physiotherapists, and studios nearby.
-                </p>
-              </div>
-              <button type="button" className="btn" onClick={handleUseGps}>
-                Use Live Location
-              </button>
-            </div>
-
-            <form
-              className="fs-nearby-bar"
-              onSubmit={e => {
-                e.preventDefault();
-                if (cityInput.trim()) searchNearby({ city: cityInput.trim() });
-              }}
-            >
-              <input
-                type="text"
-                className="search"
-                placeholder="Enter city or pincode (e.g. Bengaluru, Indiranagar, 110001)"
-                value={cityInput}
-                onChange={e => setCityInput(e.target.value)}
-              />
-              <button type="submit" className="btn ghost">
-                Find Nearby
-              </button>
-            </form>
-
-            <div className="chips fs-nearby-cats" role="group" aria-label="Nearby Category">
-              {NEARBY_CATS.map(([cat, label]) => (
-                <button
-                  key={cat}
-                  type="button"
-                  className={`chip${activeCat === cat ? " active" : ""}`}
-                  onClick={() => {
-                    setActiveCat(cat);
-                    try {
-                      const saved = JSON.parse(localStorage.getItem("fs_last_loc") || "null");
-                      if (saved?.lat && saved?.lng) {
-                        searchNearby({ lat: saved.lat, lng: saved.lng, city: saved.city }, cat);
-                      } else if (cityInput.trim()) {
-                        searchNearby({ city: cityInput.trim() }, cat);
-                      } else {
-                        handleUseGps();
-                      }
-                    } catch {}
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            {statusText && (
-              <p className="lead" style={{ fontSize: "0.9rem", marginTop: 12 }}>
-                {statusText}
-              </p>
-            )}
-
-            {searchErr && <div className="note" style={{ marginTop: 12 }}>{searchErr}</div>}
-
-            {!searching && currentCity && (
-              <p className="lead" style={{ fontSize: "0.88rem", marginTop: 12 }}>
-                Showing <strong>{places.length}</strong> results near <strong>{currentCity}</strong>{" "}
-                {sourceBadge && <span className="tag">{sourceBadge}</span>}
-              </p>
-            )}
-
-            {aiTip && (
-              <div className="note" style={{ marginTop: 10 }}>
-                <strong>Local Care Guidance:</strong> {aiTip}
-              </div>
-            )}
-
-            <div className="expgrid" style={{ marginTop: 12 }}>
-              {!searching && currentCity && places.length === 0 && (
-                <div className="ex2" style={{ gridColumn: "1/-1" }}>
-                  <strong>Direct Google Maps Search for {activeCat === "all" ? "Specialists" : activeCat} near {currentCity}</strong>
-                  <small>Open live listings directly on Google Maps for verified clinics and reviews:</small>
-                  <div className="hbs">
-                    <a
-                      className="hb"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      href={`https://www.google.com/maps/search/${encodeURIComponent((activeCat === "all" ? "physiotherapist gym clinic" : activeCat === "physio" ? "physiotherapist" : activeCat) + " near " + currentCity)}`}
-                    >
-                      Open in Google Maps
-                    </a>
-                  </div>
-                </div>
-              )}
-              {places.map((p, idx) => (
-                <div key={idx} className="ex2 fs-nearby-item">
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
-                    <b>{p.name}</b>
-                    {p.distanceKm != null && <span className="tag">{p.distanceKm} km</span>}
-                  </div>
-                  <small>
-                    {p.category}
-                    {p.matchTag ? ` · ${p.matchTag}` : ""}
-                    {p.rating ? ` · ${p.rating}` : ""}
-                  </small>
-                  <small>
-                    {p.address}
-                    {p.hours ? ` · Hours: ${p.hours}` : ""}
-                  </small>
-                  <div className="hbs">
-                    <a className="hb" target="_blank" rel="noopener noreferrer" href={p.mapsUrl}>
-                      Directions
-                    </a>
-                    {p.phone && (
-                      <a className="hb" href={`tel:${p.phone}`}>
-                        Call
-                      </a>
-                    )}
-                    {p.website && (
-                      <a className="hb" target="_blank" rel="noopener noreferrer" href={p.website}>
-                        Website
-                      </a>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
+      <div className="finder" style={{ marginBottom: 22 }}>
+        <form
+          className="finder-bar"
+          onSubmit={e => {
+            e.preventDefault();
+            const q = cityQ.trim();
+            if (!q) {
+              setError("Type a city, area or 6-digit pincode, or use your location.");
+              return;
+            }
+            search({ city: q });
+          }}
+        >
+          <div className="with-unit">
+            <input
+              className="input"
+              type="text"
+              inputMode="search"
+              placeholder="City, area or pincode, e.g. Koramangala or 411038"
+              value={cityQ}
+              onChange={e => setCityQ(e.target.value)}
+              aria-label="City, area or pincode"
+            />
           </div>
-        </div>
-
-        <div className="tabs fs-reveal" style={{ display: "flex", gap: 8, marginBottom: 14 }}>
-          <button type="button" className="chip" aria-pressed={dirTab === "d"} onClick={() => setDirTab("d")}>
-            Doctors
+          <button type="submit" className="btn" disabled={!!loading}>
+            {loading === "city" ? <span className="spin" aria-hidden="true" /> : <Search size={17} />} Search
           </button>
-          <button type="button" className="chip" aria-pressed={dirTab === "t"} onClick={() => setDirTab("t")}>
-            Trainers
+          <button type="button" className="btn btn-accent gps" onClick={locateMe} disabled={!!loading}>
+            {loading === "gps" ? <span className="spin" aria-hidden="true" /> : <LocateFixed size={17} />} Near me
           </button>
-        </div>
+        </form>
 
-        <div className="chips fs-reveal" role="group" aria-label="Concern">
-          {CONCERN_FILTERS.map((c, idx) => (
-            <button key={c[0]} type="button" className="chip" aria-pressed={concernIdx === idx} onClick={() => setConcernIdx(idx)}>
-              {c[0]}
+        <div className="cat-scroller" role="group" aria-label="What are you looking for?">
+          {CATS.map(([k, l]) => (
+            <button key={k} type="button" className="opt opt-sm" aria-pressed={cat === k} onClick={() => changeCat(k)}>
+              {l}
             </button>
           ))}
         </div>
 
-        <div className="expgrid fs-reveal" style={{ marginTop: 16 }}>
-          {filteredExperts.map(e => (
-            <div key={e.n} className="ex2">
-              <b>{e.n}</b> {e.demo && <i className="dtag">Demo listing</i>}
-              <small>
-                {dirTab === "d"
-                  ? e.sp.map(s => DOC_LABELS[s]).filter(Boolean).slice(0, 2).join(", ")
-                  : "Online trainer"}{" "}
-                · {e.lang} · ₹{fee}
-                {isPro ? " (Pro 20% off)" : ""}
-              </small>
-              <div className="hbs" style={{ marginTop: 8 }}>
-                <button
-                  type="button"
-                  className="hb"
-                  onClick={() => {
-                    const slot = prompt(`Choose preferred slot for ${e.n}:`, "Tomorrow, 11:00 AM IST");
-                    if (!slot) return;
-                    const planId = isPro ? "expert_consult_pro" : "expert_consult";
-                    startCheckout(planId, async res => {
-                      addBooking({ expert: e.n, slot, amount: fee, status: "Confirmed" });
-                      try {
-                        const hdr: Record<string, string> = { "Content-Type": "application/json" };
-                        if (authToken) hdr.Authorization = "Bearer " + authToken;
-                        await fetch("/api/book-expert", {
-                          method: "POST",
-                          headers: hdr,
-                          body: JSON.stringify({
-                            expertName: e.n,
-                            slotTime: slot,
-                            amountInr: fee,
-                            paymentId: res?.razorpay_payment_id || ""
-                          })
-                        });
-                      } catch {}
-                    });
-                  }}
-                >
-                  Book Video Slot · ₹{fee}
+        {center && (
+          <div className="cluster">
+            <span className="small muted">Within</span>
+            <div className="seg" role="group" aria-label="Search radius">
+              {RADII.map(r => (
+                <button key={r} type="button" aria-pressed={radius === r} onClick={() => changeRadius(r)}>
+                  {r} km
                 </button>
-              </div>
+              ))}
             </div>
-          ))}
-        </div>
-
-        {bookings.length > 0 && (
-          <div className="card fs-reveal" style={{ marginTop: 20 }}>
-            <h3>Your Scheduled Consultations</h3>
-            {bookings.map((b, i) => (
-              <div key={i} className="row">
-                <div>
-                  <strong>{b.expert}</strong>
-                  <br />
-                  <small style={{ color: "var(--muted)" }}>
-                    {b.slot} · ₹{b.amount}
-                  </small>
-                </div>
-                <span className="tag">{b.status}</span>
-              </div>
-            ))}
           </div>
         )}
+      </div>
 
-        <div className="hbs" style={{ marginTop: 18 }}>
-          <a className="hb" href="https://esanjeevani.mohfw.gov.in" target="_blank" rel="noopener noreferrer">
-            Free govt online doctor (eSanjeevani)
+      {error && (
+        <div className="callout callout-warn" role="alert" style={{ marginBottom: 20 }}>
+          <MapPin size={20} />
+          <div>{error}</div>
+        </div>
+      )}
+
+      {!loc && !loading && !error && (
+        <div className="grid-3" style={{ marginBottom: 28 }}>
+          <div className="care-card">
+            <span className="ico">
+              <LocateFixed size={20} />
+            </span>
+            <b>Tap &ldquo;Near me&rdquo;</b>
+            <p className="small muted">Your location is only used for this search. We never share it.</p>
+          </div>
+          <div className="care-card">
+            <span className="ico">
+              <HeartPulse size={20} />
+            </span>
+            <b>Pick what you need</b>
+            <p className="small muted">For joint or back pain, start with a physiotherapist. For BP, sugar or thyroid, see a doctor first.</p>
+          </div>
+          <div className="care-card">
+            <span className="ico">
+              <Phone size={20} />
+            </span>
+            <b>Call before you go</b>
+            <p className="small muted">Timings and fees change. A quick call saves a wasted trip.</p>
+          </div>
+        </div>
+      )}
+
+      {(loc || loading) && (
+        <div className="results-layout">
+          <section className="panel" aria-live="polite" aria-busy={!!loading}>
+            <div className="panel-head">
+              <div>
+                <h2 style={{ fontSize: "1.3rem" }}>
+                  {loading ? "Searching…" : `${shown.length} ${catLabel.toLowerCase()}${loc?.city ? ` near ${loc.city}` : ""}`}
+                </h2>
+                {!loading && source && <p className="xs faint">From {source}. Check details before visiting.</p>}
+              </div>
+            </div>
+
+            {tip && !loading && (
+              <div className="callout callout-info" style={{ marginBottom: 12 }}>
+                <ShieldPlus size={20} />
+                <div className="small">{tip}</div>
+              </div>
+            )}
+
+            {places.length > 6 && !loading && (
+              <input className="input" style={{ marginBottom: 8 }} placeholder="Filter these results" value={filter} onChange={e => setFilter(e.target.value)} aria-label="Filter results" />
+            )}
+
+            {loading ? (
+              <div className="stack" style={{ ["--gap" as any]: "14px", paddingTop: 8 }}>
+                {[0, 1, 2, 3].map(i => (
+                  <div key={i} className="skeleton" style={{ height: 86 }} />
+                ))}
+              </div>
+            ) : shown.length ? (
+              <div>
+                {shown.map((p, i) => {
+                  const dir = p.lat != null && p.lng != null ? `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}` : p.mapsUrl;
+                  return (
+                    <article key={p.name + i} className={`place${sel === i ? " sel" : ""}`}>
+                      <div className="place-head">
+                        <button type="button" className="place-name" onClick={() => setSel(sel === i ? null : i)} aria-pressed={sel === i}>
+                          {p.name}
+                        </button>
+                        {p.distanceKm != null && <span className="dist">{p.distanceKm < 1 ? `${Math.round(p.distanceKm * 1000)} m` : `${p.distanceKm.toFixed(1)} km`}</span>}
+                      </div>
+                      <div className="place-meta">
+                        <span className="pill">{p.category}</span>
+                        {p.matchTag && <span className="pill pill-leaf">{p.matchTag}</span>}
+                        {p.rating ? (
+                          <span className="pill pill-genda">
+                            <Star size={12} /> {p.rating.toFixed(1)}
+                          </span>
+                        ) : null}
+                        {p.hours && (
+                          <span className="xs muted" style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
+                            <Clock size={12} /> {p.hours.length > 48 ? p.hours.slice(0, 46) + "…" : p.hours}
+                          </span>
+                        )}
+                      </div>
+                      {p.address && <div className="place-addr">{p.address}</div>}
+                      <div className="place-acts">
+                        {p.phone && (
+                          <a className="btn btn-sm" href={`tel:${p.phone.replace(/[^\d+]/g, "")}`}>
+                            <Phone size={15} /> Call
+                          </a>
+                        )}
+                        {dir && (
+                          <a className="btn btn-quiet btn-sm" href={dir} target="_blank" rel="noopener noreferrer">
+                            <Navigation size={15} /> Directions
+                          </a>
+                        )}
+                        {p.website && (
+                          <a className="btn btn-ghost btn-sm" href={p.website} target="_blank" rel="noopener noreferrer">
+                            <Globe size={15} /> Website
+                          </a>
+                        )}
+                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => share(p)}>
+                          <Share2 size={15} /> Share
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="empty">
+                <b>Nothing listed this close.</b>
+                <span>Try a wider radius, another category, or search Google Maps directly.</span>
+                <div className="cluster" style={{ justifyContent: "center" }}>
+                  {radius < 15 && center && (
+                    <button type="button" className="btn btn-quiet" onClick={() => changeRadius(15)}>
+                      Search 15 km
+                    </button>
+                  )}
+                  <a className="btn" href={gmapsSearch} target="_blank" rel="noopener noreferrer">
+                    Open Google Maps
+                  </a>
+                </div>
+              </div>
+            )}
+
+            {!loading && shown.length > 0 && (
+              <p className="small muted" style={{ marginTop: 14 }}>
+                Not seeing the right place?{" "}
+                <a className="link" href={gmapsSearch} target="_blank" rel="noopener noreferrer">
+                  Search on Google Maps
+                </a>
+                .
+              </p>
+            )}
+          </section>
+
+          <div className="stack" style={{ ["--gap" as any]: "16px" }}>
+            {center ? (
+              <div className="map-frame">
+                <iframe title={selPlace ? `Map showing ${selPlace.name}` : "Map of your search area"} src={mapSrc} loading="lazy" referrerPolicy="no-referrer" />
+              </div>
+            ) : null}
+            {selPlace && selPlace.lat == null && <p className="xs muted">This listing has no map pin. Use Directions to open it in Google Maps.</p>}
+          </div>
+        </div>
+      )}
+
+      <section style={{ marginTop: 40 }} aria-labelledby="free-h">
+        <div className="sec-head">
+          <h2 id="free-h">Can&apos;t get to a clinic?</h2>
+        </div>
+        <div className="grid-3">
+          <a className="care-card" href="https://esanjeevani.mohfw.gov.in/" target="_blank" rel="noopener noreferrer">
+            <span className="ico">
+              <Video size={20} />
+            </span>
+            <b>
+              eSanjeevani <ExternalLink size={13} />
+            </b>
+            <p className="small muted">The Government of India&apos;s free video consultation with a doctor. Works on your phone.</p>
           </a>
-          <button type="button" className="hb" onClick={() => setAiOpen(true)}>
-            Ask FitSaathi AI Coach
-          </button>
+          <a className="care-card" href="tel:14416">
+            <span className="ico">
+              <HeartPulse size={20} />
+            </span>
+            <b>Tele-MANAS 14416</b>
+            <p className="small muted">Free 24x7 mental health helpline in many Indian languages. Call any time.</p>
+          </a>
+          <a className="care-card" href="tel:112" style={{ borderColor: "color-mix(in srgb, var(--sindoor) 40%, var(--line))" }}>
+            <span className="ico" style={{ background: "var(--sindoor-soft)", color: "var(--sindoor)" }}>
+              <Phone size={20} />
+            </span>
+            <b>Emergency: 112 or 108</b>
+            <p className="small muted">Chest pain, fainting, trouble breathing or a bad fall. Call now, don&apos;t search.</p>
+          </a>
         </div>
       </section>
     </div>
