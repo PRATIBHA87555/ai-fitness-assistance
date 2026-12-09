@@ -38,10 +38,15 @@ $("#list").onclick=e=>{
   const slot=prompt(`Choose preferred slot for ${bk.dataset.name}:`, "Tomorrow, 11:00 AM IST");
   if(!slot)return;
   if(window.FSPro){
-    FSPro.startCheckout(planId, ()=>{
+    FSPro.startCheckout(planId, async (res)=>{
       let list=[];try{list=JSON.parse(localStorage.getItem("fs_bookings")||"[]")}catch{}
       list.unshift({expert:bk.dataset.name,slot,amount:fee,status:"Confirmed"});
       try{localStorage.setItem("fs_bookings",JSON.stringify(list))}catch{}
+      try{
+        const hdr={"Content-Type":"application/json"};
+        const tok=window.FSSync&&FSSync.getToken();if(tok)hdr.Authorization="Bearer "+tok;
+        await fetch("/api/book-expert",{method:"POST",headers:hdr,body:JSON.stringify({expertName:bk.dataset.name,slotTime:slot,amountInr:fee,paymentId:res?.razorpay_payment_id||""})});
+      }catch{}
       renderBookings();
     });
   }

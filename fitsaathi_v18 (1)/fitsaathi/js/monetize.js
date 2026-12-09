@@ -251,23 +251,37 @@
     if (typeof onSuccess === "function") onSuccess(verifiedData || { verified: true, expiresAt });
   }
 
+  function currentPlanId() {
+    if (!isPro()) return "free";
+    if (window.FSSync && FSSync.getPlanId) return FSSync.getPlanId();
+    const p = ld(PRO_KEY, null);
+    return p?.planId || "pro_monthly";
+  }
+
   function openUpgrade(reason = "general", onPreviewCallback = null) {
     ensureUpgradeModal();
     const dlg = document.getElementById("fsProDlg");
     const titleEl = document.getElementById("fsProTitle");
     const body = document.getElementById("fsProBody");
+    const curPlan = currentPlanId();
 
     const headlines = {
       ai: "You've reached your 3 free AI chats today",
       camera: "You've used your 2 free Posture AI checks today",
       video: "Unlock all 27 Pro Exercise Video Demos",
       streak: "Keep your streak unstoppable with Pro",
-      account: "Upgrade to FitSaathi Pro",
-      general: "Unlock Your Full AI Fitness Coach"
+      account: curPlan === "pro_monthly" ? "Upgrade Further to Pro Annual (Save 44%)" : "Upgrade to FitSaathi Pro",
+      general: curPlan === "pro_monthly" ? "Upgrade Your Plan to Annual & Save 44%" : "Unlock Your Full AI Fitness Coach"
     };
     titleEl.textContent = headlines[reason] || headlines.general;
 
     const previewAvailable = reason === "video" && hasPreviewToday() && typeof onPreviewCallback === "function";
+    const monthlyBtnLabel = curPlan === "pro_monthly" ? "Current Plan ✓ (Extend +1 mo)" : "Choose Monthly";
+    const annualBtnLabel = curPlan === "pro_monthly"
+      ? "🚀 Upgrade to Annual · ₹999/yr"
+      : curPlan === "pro_yearly"
+        ? "Current Plan ✓ (Extend +1 yr)"
+        : "Unlock Annual with Razorpay";
 
     body.innerHTML = `
       <p class="lead" style="font-size:0.94rem;margin-bottom:16px">
@@ -284,7 +298,7 @@
             <li>✓ Unlimited Camera Rep &amp; Posture AI</li>
             <li>✓ Full 27-Exercise Video Library</li>
           </ul>
-          <button type="button" class="btn ghost fs-buy-btn" data-plan="pro_monthly" style="width:100%">Choose Monthly</button>
+          <button type="button" class="btn ghost fs-buy-btn" data-plan="pro_monthly" style="width:100%">${monthlyBtnLabel}</button>
         </div>
         <div class="fs-plan-opt best">
           <span class="fs-best-pill">BEST VALUE · SAVE 44%</span>
@@ -297,7 +311,7 @@
             <li>✓ Cloud Sync Across All Devices</li>
             <li>✓ 20% Off Online Physio &amp; Doctors</li>
           </ul>
-          <button type="button" class="btn fs-buy-btn" data-plan="pro_yearly" style="width:100%">Unlock Annual with Razorpay</button>
+          <button type="button" class="btn fs-buy-btn" data-plan="pro_yearly" style="width:100%">${annualBtnLabel}</button>
         </div>
       </div>
       ${previewAvailable ? `<button type="button" class="btn ghost" id="fsUseFreePreview" style="width:100%;margin-top:12px">🎁 Watch 1 Pro Exercise Free Today</button>` : ""}
@@ -323,8 +337,24 @@
 
   function checkHabitHook() {
     const mount = document.getElementById("habitHookMount");
-    if (!mount || isPro()) {
-      if (mount) mount.innerHTML = "";
+    if (!mount) return;
+    const curPlan = currentPlanId();
+    if (curPlan === "pro_yearly") {
+      mount.innerHTML = "";
+      return;
+    }
+    if (curPlan === "pro_monthly") {
+      mount.innerHTML = `
+        <div class="card fs-habit-hook">
+          <div>
+            <span class="eyebrow" style="margin-bottom:4px">✦ Pro Monthly Active</span>
+            <h4>Save 44% by upgrading to FitSaathi Pro Annual</h4>
+            <p class="lead" style="font-size:0.88rem">Lock in ₹83/month (₹999/year) with uninterrupted Cloud Sync &amp; 20% off expert visits.</p>
+          </div>
+          <button type="button" class="btn" id="fsHookProBtn">Upgrade to Annual ➔</button>
+        </div>
+      `;
+      document.getElementById("fsHookProBtn").onclick = () => openUpgrade("account");
       return;
     }
     const logs = ld("fs_log", {});
@@ -346,6 +376,7 @@
 
   window.FSPro = {
     isPro,
+    currentPlanId,
     aiRemaining,
     camRemaining,
     recordAiUse,

@@ -40,11 +40,12 @@
           currentUser = data.session.user;
           authToken = data.session.access_token;
           await syncAll();
+          subscribeRealtime();
         }
         sb.auth.onAuthStateChange(async (_event, session) => {
           currentUser = session ? session.user : null;
           authToken = session ? session.access_token : "";
-          if (currentUser) await syncAll();
+          if (currentUser) { await syncAll(); subscribeRealtime(); }
           else cloudProfile = null;
           renderNavBtn();
           document.dispatchEvent(new CustomEvent("fs-auth-change", { detail: { user: currentUser, profile: cloudProfile } }));
@@ -150,13 +151,40 @@
       }
 
       if (cloudProfile && cloudProfile.tier === "pro" && window.FSPro) {
-        sv("fs_pro", { active: true, expiresAt: cloudProfile.pro_expires_at, source: "supabase" });
+        sv("fs_pro", { active: true, planId: cloudProfile.plan_id || "pro_monthly", expiresAt: cloudProfile.pro_expires_at, source: "supabase" });
       }
       return true;
     } catch (e) {
       console.warn("Cloud sync error:", e);
       return false;
     }
+  }
+
+  let rtChannel = null;
+  function subscribeRealtime() {
+    if (!sb || !currentUser || rtChannel) return;
+    try {
+      rtChannel = sb.channel("fs-profile-rt")
+        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "profiles", filter: `id=eq.${currentUser.id}` }, payload => {
+          if (payload.new) {
+            cloudProfile = payload.new;
+            if (cloudProfile.tier === "pro") {
+              sv("fs_pro", { active: true, planId: cloudProfile.plan_id || "pro_monthly", expiresAt: cloudProfile.pro_expires_at, source: "supabase" });
+            }
+            renderNavBtn();
+            document.dispatchEvent(new CustomEvent("fs-pro-updated", { detail: { active: isPro() } }));
+          }
+        })
+        .subscribe();
+    } catch {}
+  }
+
+  function getPlanId() {
+    if (!isPro()) return "free";
+    const lp = ld("fs_pro", null);
+    return cloudProfile?.plan_id && cloudProfile.plan_id !== "free"
+      ? cloudProfile.plan_id
+      : (lp?.planId || "pro_monthly");
   }
 
   function isPro() {
@@ -232,7 +260,14 @@
     const pro = isPro();
 
     if (currentUser) {
-      const modeLabel = sb ? "Supabase Cloud Connected" : "Local Cloud-Preview Account";
+      const modeLabel = sb ? "Supabase Cloud Connected (Real-Time)" : "Local Cloud-Preview Account";
+      const planId = getPlanId();
+      const planLabel = planId === "pro_yearly" ? "PRO ANNUAL ✦" : planId === "pro_monthly" ? "PRO MONTHLY ✦" : "FREE TIER";
+      const upgradeCta = !pro
+        ? `<button type="button" class="btn" id="fsGoProBtn" style="width:100%">⚡ Upgrade to FitSaathi Pro (₹149/mo)</button>`
+        : planId === "pro_monthly"
+          ? `<div class="note">✓ Pro Monthly is active. Want to save 44%?</div><button type="button" class="btn" id="fsGoProBtn" style="width:100%">🚀 Upgrade to Pro Annual (₹999/yr)</button>`
+          : `<div class="note">✓ Pro Annual is active. Unlimited AI Coach, all 27 demos &amp; Posture AI unlocked.</div><button type="button" class="btn ghost" id="fsGoProBtn" style="width:100%">⚡ Manage / Extend Plan</button>`;
       body.innerHTML = `
         <div class="fs-acct-box">
           <div class="fs-acct-row">
@@ -240,12 +275,12 @@
               <strong>${esc(getDisplayName())}</strong>
               <small>${esc(currentUser.email || "")}</small>
             </div>
-            <span class="fs-tier-badge ${pro ? 'pro' : 'free'}">${pro ? "PRO MEMBER ✦" : "FREE TIER"}</span>
+            <span class="fs-tier-badge ${pro ? 'pro' : 'free'}">${planLabel}</span>
           </div>
           <p class="fs-sync-status">● ${modeLabel}</p>
         </div>
         <div class="fs-acct-actions">
-          ${!pro ? `<button type="button" class="btn" id="fsGoProBtn" style="width:100%">⚡ Upgrade to FitSaathi Pro (₹149/mo)</button>` : `<div class="note">✓ FitSaathi Pro is active. Unlimited AI Coach, all 27 demos &amp; Posture AI unlocked.</div>`}
+          ${upgradeCta}
           <button type="button" class="btn ghost" id="fsSyncNowBtn" style="width:100%">↻ Sync Progress Now</button>
           <button type="button" class="btn ghost" id="fsSignOutBtn" style="width:100%;color:var(--bad)">Sign out</button>
         </div>
@@ -338,6 +373,7 @@
     getUser: () => currentUser,
     getToken: () => authToken,
     isPro,
+    getPlanId,
     syncAll,
     openAuth: openAuthModal,
     refreshNav: renderNavBtn
@@ -346,4 +382,5 @@
   document.addEventListener("DOMContentLoaded", initSupabase);
   document.addEventListener("fs-log", () => { if (sb && currentUser) syncAll(); });
   document.addEventListener("fs-water-updated", () => { if (sb && currentUser) syncAll(); });
+  document.addEventListener("fs-plan-saved", () => { if (sb && currentUser) syncAll(); });
 })();

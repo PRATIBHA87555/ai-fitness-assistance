@@ -19,7 +19,8 @@
   <nav><a class="logo" href="index.html">Fit<b>Saathi</b></a><div class="nav-r"><a class="h" href="plan.html">My plan</a><a class="h" href="demos.html">Videos</a><a class="btn ghost" href="index.html">Home</a></div></nav>
   <section style="padding:28px 0 60px">
     <h2>Doctors and trainers for you</h2>
-    <p class="lead">Pick your concern to see online doctors and trainers you can call, message or video call. Hindi aur English dono mein.</p>
+    <p class="lead">Find real nearby clinics, physiotherapists, and gyms using your live location — or connect with online specialists.</p>
+    <div id="nearbyMount" style="margin:20px 0 28px"></div>
     <div class="hcard consult" id="forYou"></div>
     <div class="tabs" role="group" aria-label="Type"><button class="chip" id="tD" aria-pressed="true" type="button">Doctors</button><button class="chip" id="tT" aria-pressed="false" type="button">Trainers</button></div>
     <div class="chips" id="gr" role="group" aria-label="Concern"></div>
@@ -37,7 +38,13 @@
 <script src="js/monetize.js"></script>
 <script src="js/experts.js"></script>
 <script src="js/health.js"></script>
+<script src="js/nearby.js"></script>
 <script src="js/expertspage.js"></script>
 <script src="js/assistant.js"></script>
+<script>
+  document.addEventListener("DOMContentLoaded", () => {
+    if (window.FSNearby) FSNearby.render("#nearbyMount");
+  });
+</script>
 </body>
 </html>

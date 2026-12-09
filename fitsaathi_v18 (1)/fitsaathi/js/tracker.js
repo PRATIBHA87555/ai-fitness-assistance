@@ -16,7 +16,7 @@ function kcal(n,rx){
 }
 const has=n=>{const e=ld()[day()];return !!(e&&e.x[n]!=null)};
 const tot=d=>{const e=ld()[d];return e?Object.values(e.x).reduce((a,b)=>a+b,0):0};
-function toggle(n,rx){const L=ld(),d=day();L[d]=L[d]||{x:{}};if(L[d].x[n]!=null){delete L[d].x[n];if(L[d].r)delete L[d].r[n]}else L[d].x[n]=kcal(n,rx);if(!Object.keys(L[d].x).length)delete L[d];sv(L)}
+function toggle(n,rx){const L=ld(),d=day();L[d]=L[d]||{x:{}};if(L[d].x[n]!=null){delete L[d].x[n];if(L[d].r)delete L[d].r[n]}else L[d].x[n]=kcal(n,rx);if(!Object.keys(L[d].x).length)delete L[d];sv(L);document.dispatchEvent(new Event("fs-log"))}
 function logCam(n,rx,r){const L=ld(),d=day(),k=kcal(n,rx);L[d]=L[d]||{x:{}};L[d].r=L[d].r||{};L[d].x[n]=(L[d].r[n]!=null?L[d].x[n]:0)+k;L[d].r[n]=(L[d].r[n]||0)+r;sv(L);document.dispatchEvent(new Event("fs-log"));return k}
 function sum(sel){const e=ld()[day()],c=e?Object.keys(e.x).length:0;$(sel).innerHTML=c?`<strong>Today: ${c} exercise${c>1?"s":""} done, about ${tot(day())} kcal burned.</strong><br><small>Estimate based on your weight (${kg()} kg). Real burn varies from person to person.</small>`:"Tap “Mark done” after each exercise to track calories burned and your streak."}
 function dash(){
@@ -31,9 +31,6 @@ function dash(){
   <div class="card"><h3>Calories burned this week</h3><div class="bars" aria-hidden="true">${"MTWTFSS".split("").map((l,i)=>`<i style="height:${Math.max(kc[i]?14:4,kc[i]/mx*100)}%"${kc[i]?' class="on"':""}><span${i==ti?' style="color:var(--brand);font-weight:700"':""}>${l}</span></i>`).join("")}</div><div style="height:22px"></div>${Object.keys(L).length?"":'<p class="lead" style="font-size:.9rem">Nothing logged yet. Open your plan and tap “Mark done”.</p>'}</div>`;
 }
 function tabs(){
-  const p=location.pathname.split("/").pop()||"index.html",A='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="',
-  T=[["Home","index.html","M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"],["Exercises","demos.html","M6 4v16M18 4v16M3 8v8M21 8v8M6 12h12"],["Progress","index.html#dashLive","M4 20V10M10 20V4M16 20v-7M22 20H2"],["Plan","plan.html","M9 3h6l1 2h3v16H5V5h3zM9 12h6M9 16h4"]];
-  document.body.insertAdjacentHTML("beforeend",`<div class="tabs" role="navigation" aria-label="Main">${T.map(t=>`<a href="${t[1]}"${t[1]==p?' aria-current="page"':""}>${A+t[2]}"/></svg>${t[0]}</a>`).join("")}</div>`);
   const b=$("nav .nav-r");if(b&&!b.querySelector('a[href*="dashLive"]'))b.insertAdjacentHTML("afterbegin",'<a class="h" href="index.html#dashLive">Progress</a>');
 }
 window.FSTrack={kcal,has,toggle,sum,tot,logCam};

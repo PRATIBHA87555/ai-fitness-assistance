@@ -104,6 +104,7 @@ function build(A){
 function result(){
   const r=build(A);
   try{localStorage.setItem("fs_plan",JSON.stringify({kcal:r.kcal,pro:r.pro,carb:r.carb,fat:r.fat,bmi:r.bmi,ws:r.ws,wk:r.wk.map(d=>({d:d.d,n:d.n,x:d.x.map(e=>e[0])}))}))}catch(e){}
+  document.dispatchEvent(new Event("fs-plan-saved"));
   const tabs=r.wk.map((d,j)=>`<button type="button" class="chip" data-day="${j}" aria-pressed="${j==0}">${d.d}</button>`).join("");
   app.innerHTML=`<div class="res"><h2>${esc(A.name||"Your")}${A.name?"’s":""} plan is ready</h2><p class="lead" style="margin-top:8px">Built for your goal: ${A.goal.toLowerCase()}. ${A.diet}, ${A.days} days a week.</p>
   ${r.dr?`<div class="note stop">${NOTES.dr}</div>`:""}

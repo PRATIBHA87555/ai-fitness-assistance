@@ -25,14 +25,15 @@ module.exports = async (req, res) => {
   if (userId && userId !== "guest") {
     if (evType === "subscription.charged" || evType === "subscription.activated" || evType === "payment.captured") {
       const expiresAt = new Date(Date.now() + 31 * 86400000).toISOString();
+      const planId = payment?.notes?.planId || sub?.notes?.planId || "pro_monthly";
       await supabaseAdmin(`profiles?id=eq.${encodeURIComponent(userId)}`, {
         method: "PATCH",
-        body: { tier: "pro", pro_expires_at: expiresAt, updated_at: new Date().toISOString() }
+        body: { tier: "pro", plan_id: planId, pro_expires_at: expiresAt, updated_at: new Date().toISOString() }
       });
     } else if (evType === "subscription.cancelled" || evType === "subscription.halted") {
       await supabaseAdmin(`profiles?id=eq.${encodeURIComponent(userId)}`, {
         method: "PATCH",
-        body: { tier: "free", updated_at: new Date().toISOString() }
+        body: { tier: "free", plan_id: "free", updated_at: new Date().toISOString() }
       });
     }
   }

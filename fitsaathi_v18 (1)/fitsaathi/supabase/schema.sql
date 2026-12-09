@@ -22,11 +22,21 @@ create table if not exists public.profiles (
   allergy jsonb default '[]'::jsonb,
   notes text,
   tier text not null default 'free' check (tier in ('free', 'pro')),
+  plan_id text not null default 'free',
   pro_expires_at timestamptz,
+  location_city text,
+  location_lat numeric,
+  location_lng numeric,
   ai_credits_date date default current_date,
   ai_credits_used int not null default 0,
   updated_at timestamptz not null default now()
 );
+
+-- Safe migrations if profiles table already exists
+alter table public.profiles add column if not exists plan_id text not null default 'free';
+alter table public.profiles add column if not exists location_city text;
+alter table public.profiles add column if not exists location_lat numeric;
+alter table public.profiles add column if not exists location_lng numeric;
 
 -- 2. Generated Workout & Meal Plans
 create table if not exists public.workout_plans (
@@ -104,6 +114,18 @@ create table if not exists public.expert_bookings (
   created_at timestamptz not null default now()
 );
 
+-- 8. User Location & Nearby Searches History
+create table if not exists public.nearby_searches (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references auth.users(id) on delete set null,
+  city text,
+  lat numeric,
+  lng numeric,
+  category text not null default 'all',
+  results_count int not null default 0,
+  created_at timestamptz not null default now()
+);
+
 -- Enable Row-Level Security
 alter table public.profiles enable row level security;
 alter table public.workout_plans enable row level security;
@@ -112,25 +134,37 @@ alter table public.hydration_logs enable row level security;
 alter table public.subscriptions enable row level security;
 alter table public.experts enable row level security;
 alter table public.expert_bookings enable row level security;
+alter table public.nearby_searches enable row level security;
 
--- Policies: Users can read/write only their own rows
+-- Policies: Users can read/write only their own rows (drop if re-running)
+drop policy if exists "Users manage own profile" on public.profiles;
 create policy "Users manage own profile" on public.profiles
   for all using (auth.uid() = id) with check (auth.uid() = id);
 
+drop policy if exists "Users manage own plan" on public.workout_plans;
 create policy "Users manage own plan" on public.workout_plans
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
+drop policy if exists "Users manage own daily logs" on public.daily_logs;
 create policy "Users manage own daily logs" on public.daily_logs
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
+drop policy if exists "Users manage own hydration" on public.hydration_logs;
 create policy "Users manage own hydration" on public.hydration_logs
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
+drop policy if exists "Users view own subscriptions" on public.subscriptions;
 create policy "Users view own subscriptions" on public.subscriptions
   for select using (auth.uid() = user_id);
 
+drop policy if exists "Public read active experts" on public.experts;
 create policy "Public read active experts" on public.experts
   for select using (is_active = true);
 
+drop policy if exists "Users manage own bookings" on public.expert_bookings;
 create policy "Users manage own bookings" on public.expert_bookings
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+drop policy if exists "Users manage own nearby searches" on public.nearby_searches;
+create policy "Users manage own nearby searches" on public.nearby_searches
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);

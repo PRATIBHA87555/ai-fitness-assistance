@@ -38,7 +38,12 @@ module.exports = async (req, res) => {
     if (plan.kind === "subscription") {
       await supabaseAdmin(`profiles?id=eq.${encodeURIComponent(user.id)}`, {
         method: "PATCH",
-        body: { tier: "pro", pro_expires_at: expiresAt, updated_at: new Date().toISOString() }
+        body: {
+          tier: "pro",
+          plan_id: planId,
+          pro_expires_at: expiresAt,
+          updated_at: new Date().toISOString()
+        }
       });
     }
     await supabaseAdmin("subscriptions", {

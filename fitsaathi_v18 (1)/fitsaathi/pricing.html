@@ -98,9 +98,20 @@
     const upd = () => {
       const box = document.getElementById("proStatusBox");
       if (!box || !window.FSPro) return;
-      box.innerHTML = FSPro.isPro()
-        ? `<strong style="color:var(--good)">✦ You are currently a FitSaathi Pro Member!</strong><p class="lead" style="font-size:0.9rem;margin:6px auto 0">All 27 videos, unlimited Voice AI, and Camera Posture checks are unlocked.</p>`
-        : `<strong>Current Plan: Free Starter</strong><p class="lead" style="font-size:0.9rem;margin:6px auto 0">Remaining today: ${FSPro.aiRemaining()} AI chats · ${FSPro.camRemaining()} camera posture sessions.</p>`;
+      const pid = FSPro.currentPlanId ? FSPro.currentPlanId() : (FSPro.isPro() ? "pro_monthly" : "free");
+      const mBtn = document.querySelector('[data-plan="pro_monthly"]');
+      const yBtn = document.querySelector('[data-plan="pro_yearly"]');
+      if (mBtn) mBtn.textContent = pid === "pro_monthly" ? "Current Plan ✓ (Extend +1 mo)" : "Start Monthly · ₹149";
+      if (yBtn) yBtn.textContent = pid === "pro_monthly" ? "🚀 Upgrade Further to Annual · ₹999" : pid === "pro_yearly" ? "Current Plan ✓ (Extend +1 yr)" : "Unlock Annual · ₹999";
+      if (pid === "pro_monthly") {
+        box.innerHTML = `<strong style="color:var(--good)">✦ You are on FitSaathi Pro Monthly!</strong><p class="lead" style="font-size:0.9rem;margin:6px auto 12px">Want to save 44%? Upgrade to Pro Annual anytime below.</p><button type="button" class="btn" id="upgradeAnnualQuick">🚀 Upgrade to Annual · ₹999/yr</button>`;
+        const qb = document.getElementById("upgradeAnnualQuick");
+        if (qb) qb.onclick = () => FSPro.startCheckout("pro_yearly", upd);
+      } else if (pid === "pro_yearly") {
+        box.innerHTML = `<strong style="color:var(--good)">✦ You are a FitSaathi Pro Annual Member!</strong><p class="lead" style="font-size:0.9rem;margin:6px auto 0">All 27 videos, unlimited Voice AI, and Camera Posture checks are unlocked.</p>`;
+      } else {
+        box.innerHTML = `<strong>Current Plan: Free Starter</strong><p class="lead" style="font-size:0.9rem;margin:6px auto 0">Remaining today: ${FSPro.aiRemaining()} AI chats · ${FSPro.camRemaining()} camera posture sessions.</p>`;
+      }
     };
     document.querySelectorAll(".fs-page-buy").forEach(b => {
       b.onclick = () => window.FSPro && FSPro.startCheckout(b.dataset.plan, upd);
