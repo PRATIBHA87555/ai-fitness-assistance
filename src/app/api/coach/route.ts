@@ -65,7 +65,7 @@ export async function POST(req: NextRequest) {
       ? "\nLanguage mode: The user chose Hindi voice output. Reply in warm, natural spoken Hindi using Devanagari script (हिंदी) with simple everyday words so text-to-speech pronounces every word clearly."
       : voiceLang === "en"
         ? "\nLanguage mode: Reply in clear Indian English."
-        : "\nLanguage mode: If the user writes or speaks in Devanagari Hindi, reply in Devanagari Hindi (हिंदी). If they write in Roman Hinglish, reply in natural conversational Hindi (Devanagari) or Hinglish.";
+        : "\nLanguage mode: If the user writes or speaks in Devanagari Hindi, reply in Devanagari Hindi (हिंदी). If they write in Roman Hinglish, reply in natural conversational Hinglish. If they write in English, reply only in clear Indian English, with no Hindi words.";
 
   const fromVoice = Boolean(b.fromVoice);
   const voiceRule = fromVoice
