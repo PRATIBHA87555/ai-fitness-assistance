@@ -23,7 +23,38 @@ async function fetchTimeout(url: string, opts: RequestInit = {}, ms = 4800) {
   }
 }
 
-const cityGeoCache = new Map<string, { lat: number; lng: number; label: string }>();
+const cityGeoCache = new Map<string, { lat: number; lng: number; label: string }>([
+  ["bengaluru", { lat: 12.9716, lng: 77.5946, label: "Bengaluru, Karnataka, India" }],
+  ["bangalore", { lat: 12.9716, lng: 77.5946, label: "Bengaluru, Karnataka, India" }],
+  ["mumbai", { lat: 19.076, lng: 72.8777, label: "Mumbai, Maharashtra, India" }],
+  ["delhi", { lat: 28.6139, lng: 77.209, label: "New Delhi, Delhi, India" }],
+  ["new delhi", { lat: 28.6139, lng: 77.209, label: "New Delhi, Delhi, India" }],
+  ["noida", { lat: 28.5355, lng: 77.391, label: "Noida, Uttar Pradesh, India" }],
+  ["gurgaon", { lat: 28.4595, lng: 77.0266, label: "Gurugram, Haryana, India" }],
+  ["gurugram", { lat: 28.4595, lng: 77.0266, label: "Gurugram, Haryana, India" }],
+  ["hyderabad", { lat: 17.385, lng: 78.4867, label: "Hyderabad, Telangana, India" }],
+  ["pune", { lat: 18.5204, lng: 73.8567, label: "Pune, Maharashtra, India" }],
+  ["chennai", { lat: 13.0827, lng: 80.2707, label: "Chennai, Tamil Nadu, India" }],
+  ["kolkata", { lat: 22.5726, lng: 88.3639, label: "Kolkata, West Bengal, India" }],
+  ["ahmedabad", { lat: 23.0225, lng: 72.5714, label: "Ahmedabad, Gujarat, India" }],
+  ["jaipur", { lat: 26.9124, lng: 75.7873, label: "Jaipur, Rajasthan, India" }],
+  ["patna", { lat: 25.5941, lng: 85.1376, label: "Patna, Bihar, India" }],
+  ["indore", { lat: 22.7196, lng: 75.8577, label: "Indore, Madhya Pradesh, India" }],
+  ["lucknow", { lat: 26.8467, lng: 80.9462, label: "Lucknow, Uttar Pradesh, India" }],
+  ["chandigarh", { lat: 30.7333, lng: 76.7794, label: "Chandigarh, India" }],
+  ["bhopal", { lat: 23.2599, lng: 77.4126, label: "Bhopal, Madhya Pradesh, India" }],
+  ["surat", { lat: 21.1702, lng: 72.8311, label: "Surat, Gujarat, India" }],
+  ["nagpur", { lat: 21.1458, lng: 79.0882, label: "Nagpur, Maharashtra, India" }],
+  ["kochi", { lat: 9.9312, lng: 76.2673, label: "Kochi, Kerala, India" }],
+  ["bhubaneswar", { lat: 20.2961, lng: 85.8245, label: "Bhubaneswar, Odisha, India" }],
+  ["ranchi", { lat: 23.3441, lng: 85.3096, label: "Ranchi, Jharkhand, India" }],
+  ["guwahati", { lat: 26.1445, lng: 91.7362, label: "Guwahati, Assam, India" }],
+  ["dehradun", { lat: 30.3165, lng: 78.0322, label: "Dehradun, Uttarakhand, India" }],
+  ["vadodara", { lat: 22.3072, lng: 73.1812, label: "Vadodara, Gujarat, India" }],
+  ["kanpur", { lat: 26.4499, lng: 80.3319, label: "Kanpur, Uttar Pradesh, India" }],
+  ["varanasi", { lat: 25.3176, lng: 82.9739, label: "Varanasi, Uttar Pradesh, India" }],
+  ["agra", { lat: 27.1767, lng: 78.0081, label: "Agra, Uttar Pradesh, India" }]
+]);
 
 async function geocodeCity(city: string) {
   const k = city.trim().toLowerCase();
@@ -94,25 +125,23 @@ function isHospitalOrClinicText(str: string) {
   return /\b(hospital|nursing home|medical centre|medical center|pharmacy|diagnostic|eye care|dental|clinic|dispensary)\b/i.test(str);
 }
 
-async function queryNominatimCategory(lat: number, lng: number, category: string, cityLabel: string) {
-  const delta = 0.2; // ~22km bounding box
+async function queryNominatimCategory(lat: number, lng: number, category: string) {
+  const delta = 0.14;
   const viewbox = `${(lng - delta).toFixed(4)},${(lat + delta).toFixed(4)},${(lng + delta).toFixed(4)},${(lat - delta).toFixed(4)}`;
-  const shortCity = String(cityLabel || "").split(",")[0].trim();
 
-  // Single clean Nominatim query per lookup to avoid Nominatim 1-req/s burst throttling
   const qByCat: Record<string, string> = {
-    physio: shortCity ? `physiotherapy ${shortCity}` : "physiotherapy",
-    gym: shortCity ? `gym fitness ${shortCity}` : "gym",
-    trainer: shortCity ? `fitness yoga ${shortCity}` : "fitness center",
-    doctor: shortCity ? `clinic hospital ${shortCity}` : "clinic",
-    all: shortCity ? `physiotherapy gym ${shortCity}` : "clinic"
+    physio: "physiotherapy",
+    gym: "gym",
+    trainer: "fitness",
+    doctor: "clinic",
+    all: "clinic"
   };
   const q = qByCat[category] || qByCat.all;
 
   let list: any[] = [];
   try {
-    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&bounded=${shortCity ? "0" : "1"}&viewbox=${viewbox}&limit=15&q=${encodeURIComponent(q)}`;
-    const r = await fetchTimeout(url, { headers: { "User-Agent": "FitSaathi-AI/3.0" } }, 4500);
+    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&bounded=1&viewbox=${viewbox}&limit=12&q=${encodeURIComponent(q)}`;
+    const r = await fetchTimeout(url, { headers: { "User-Agent": "FitSaathi-AI/3.0" } }, 3800);
     if (r.ok) list = await r.json();
   } catch {}
 
@@ -185,16 +214,17 @@ async function runOverpass(lat: number, lng: number, category: string, rMeters: 
     filters.push(`node["amenity"~"clinic|doctors|hospital"](around:${rMeters},${lat},${lng});`);
   }
   if (category === "all" || category === "physio") {
-    filters.push(`nwr["healthcare"~"physiotherapist|rehabilitation"](around:${Math.min(rMeters * 2, 16000)},${lat},${lng});`);
-    filters.push(`nwr["name"~"physio|rehab|chiro",i](around:${Math.min(rMeters * 2, 16000)},${lat},${lng});`);
+    // Fast indexed tag lookups only (never slow regex scan across all city objects)
+    filters.push(`node["healthcare"~"physiotherapist|rehabilitation"](around:${Math.min(rMeters * 2, 15000)},${lat},${lng});`);
+    filters.push(`node["amenity"~"clinic|doctors"](around:${Math.min(rMeters, 8000)},${lat},${lng});`);
   }
   if (category === "all" || category === "gym" || category === "trainer") {
     filters.push(`node["leisure"="fitness_centre"](around:${rMeters},${lat},${lng});`);
-    filters.push(`way["leisure"="fitness_centre"](around:${Math.min(rMeters, 8000)},${lat},${lng});`);
+    filters.push(`way["leisure"="fitness_centre"](around:${Math.min(rMeters, 7000)},${lat},${lng});`);
     filters.push(`node["sport"~"fitness|yoga"](around:${rMeters},${lat},${lng});`);
   }
 
-  const query = `[out:json][timeout:6];(${filters.join("")});out center 25;`;
+  const query = `[out:json][timeout:4];(${filters.join("")});out center 25;`;
   const endpoints = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
   let j: any = null;
   try {
@@ -207,7 +237,7 @@ async function runOverpass(lat: number, lng: number, category: string, rMeters: 
             headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "FitSaathi-AI/3.0" },
             body: "data=" + encodeURIComponent(query)
           },
-          4800
+          3800
         );
         if (!r.ok) throw new Error("Overpass status " + r.status);
         return await r.json();
@@ -286,7 +316,7 @@ Output each place on its own line in this exact format:
 ITEM: <Exact Business/Clinic Name> | <Area or Street, City>
 Only list real places you found. Do not add intro text or explanations.`;
 
-  const mdls = ["gemini-2.5-flash", "gemini-2.0-flash"];
+  const mdls = ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"];
   for (const mdl of mdls) {
     try {
       const r = await fetchTimeout(
@@ -297,10 +327,10 @@ Only list real places you found. Do not add intro text or explanations.`;
           body: JSON.stringify({
             contents: [{ role: "user", parts: [{ text: prompt }] }],
             tools: [{ google_search: {} }],
-            generationConfig: { maxOutputTokens: 1600, temperature: 0.1 }
+            generationConfig: { maxOutputTokens: 1200, temperature: 0.1 }
           })
         },
-        9500
+        4500
       );
       if (!r.ok) continue;
       const j = await r.json();
@@ -309,7 +339,6 @@ Only list real places you found. Do not add intro text or explanations.`;
 
       const parsedItems: { name: string; address: string }[] = [];
 
-      // Try JSON array first if present
       const arrMatch = raw.replace(/^```json\s*/i, "").replace(/```$/i, "").match(/\[[\s\S]*\]/);
       if (arrMatch) {
         try {
@@ -322,15 +351,14 @@ Only list real places you found. Do not add intro text or explanations.`;
         } catch {}
       }
 
-      // Parse ITEM: lines or numbered/bullet lines ("1. Clinic Name | Area")
       if (!parsedItems.length) {
         for (const line of raw.split("\n")) {
           const clean = line.replace(/\[\d+\]/g, "").replace(/^[-*\d.)\s]+/, "").replace(/^ITEM:\s*/i, "").trim();
-          if (!clean || !clean.includes("|")) continue;
-          const [nm, ...rest] = clean.split("|");
-          const name = nm.replace(/\*\*/g, "").trim();
-          const addr = rest.join(", ").replace(/\*\*/g, "").trim();
-          if (name && name.length >= 3 && name.length <= 90) {
+          const sepMatch = clean.match(/^(.+?)\s*(?:\|| - | — |: )\s*(.+)$/);
+          if (!sepMatch) continue;
+          const name = sepMatch[1].replace(/\*\*/g, "").trim();
+          const addr = sepMatch[2].replace(/\*\*/g, "").trim();
+          if (name && name.length >= 3 && name.length <= 90 && !/^(item|here|sure|found)/i.test(name)) {
             parsedItems.push({ name, address: addr || city || "Nearby area" });
           }
         }
@@ -357,29 +385,22 @@ Only list real places you found. Do not add intro text or explanations.`;
 }
 
 async function queryFreePlaces(lat: number, lng: number, category: string, city: string) {
-  const [nomItems, ovItems] = await Promise.all([
-    queryNominatimCategory(lat, lng, category, city),
-    runOverpass(lat, lng, category, 9000)
+  const [nomItems, ovItems, grounded] = await Promise.all([
+    queryNominatimCategory(lat, lng, category),
+    runOverpass(lat, lng, category, 8000),
+    category === "physio" || category === "trainer" || category === "all"
+      ? queryGeminiGoogleSearch(city, lat, lng, category)
+      : Promise.resolve([])
   ]);
 
   const merged = new Map<string, any>();
-  for (const item of [...ovItems, ...nomItems]) {
+  for (const item of [...ovItems, ...nomItems, ...grounded]) {
     const key = item.name.toLowerCase().replace(/[^a-z0-9]/g, "");
     if (!merged.has(key)) merged.set(key, item);
   }
 
-  let list = [...merged.values()];
+  const list = [...merged.values()];
   list.sort((a, b) => (a.distanceKm ?? 99) - (b.distanceKm ?? 99));
-
-  if (list.length < 4) {
-    const grounded = await queryGeminiGoogleSearch(city, lat, lng, category);
-    for (const g of grounded) {
-      const key = g.name.toLowerCase().replace(/[^a-z0-9]/g, "");
-      if (!merged.has(key)) merged.set(key, g);
-    }
-    list = [...merged.values()];
-  }
-
   return list.slice(0, 12);
 }
 
