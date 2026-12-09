@@ -53,7 +53,13 @@ module.exports = async (req, res) => {
   while (h.length && h[0].role !== "user") h.shift();
   if (h.length && h[h.length - 1].role === "user") h.pop();
 
-  const sys = SYS + "\n\nUser data:\n" + JSON.stringify(b.profile || {}).slice(0, 3500);
+  const voiceLang = String(b.voiceLang || "auto");
+  const langRule = voiceLang === "hi"
+    ? "\nLanguage mode: The user chose Hindi voice output. Reply in warm, natural spoken Hindi using Devanagari script (हिंदी) with simple everyday words so text-to-speech pronounces every word clearly."
+    : voiceLang === "en"
+      ? "\nLanguage mode: Reply in clear Indian English."
+      : "\nLanguage mode: If the user writes or speaks in Devanagari Hindi, reply in Devanagari Hindi (हिंदी). If they write in Roman Hinglish, reply in natural conversational Hindi (Devanagari) or Hinglish.";
+  const sys = SYS + langRule + "\n\nUser data:\n" + JSON.stringify(b.profile || {}).slice(0, 3500);
   const m = [...h, { role: "user", content: msg }];
 
   const out = await callLLM({ systemPrompt: sys, messages: m, maxTokens: 500 });

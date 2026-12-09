@@ -116,7 +116,10 @@ function result(){
   <h3>Meal plan</h3><p class="lead" style="font-size:.95rem">Pick one option per meal. Portion size should match the calories shown.</p>
   ${r.meals.map(m=>`<div class="meal"><strong>${m.s}</strong> <span class="tag">about ${m.k} kcal</span><ul>${m.o.map(x=>`<li>${x}</li>`).join("")}</ul></div>`).join("")}
   <p class="lead" style="font-size:.9rem;margin-top:14px">Drink 2.5 to 3 litres of water a day. BMI is only a rough guide.</p>
+  <details class="fs-calc-details" id="planCalcBox"><summary>🔥 Heart Rate Zones, TDEE Macros &amp; Asian BMI Calculator</summary><div id="planCalcMount" style="margin-top:14px"></div></details>
   <div class="acts"><button type="button" class="btn" id="pr">Print or save as PDF</button><button type="button" class="btn ghost" id="ed">Change my answers</button></div></div>`;
+  const calcDet=document.getElementById("planCalcBox");
+  if(calcDet&&window.FSCalculator){calcDet.ontoggle=()=>{if(calcDet.open&&!calcDet.dataset.init){calcDet.dataset.init="1";FSCalculator.render("#planCalcMount")}}}
   const show=j=>{app._j=j;const d=r.wk[j],T=window.FSTrack;$("#day").innerHTML=`<p style="margin:14px 0 4px"><strong>${d.n}</strong></p>`+d.x.map(e=>{const dn=T&&T.has(e[0]);return `<div class="ex"><div>${e[0]}<div class="exb"><button type="button" class="camb" data-vid="${esc(e[0])}">▶ Video</button><button type="button" class="camb" data-cam="${esc(e[0])}">📷 Camera</button>${T?`<button type="button" class="camb done" data-done="${esc(e[0])}" data-rx="${esc(e[1])}" aria-pressed="${dn}">${dn?"✓ Done":"Mark done"}</button>`:""}</div></div><span>${e[1]}${T?`<small class="kc">about ${T.kcal(e[0],e[1])} kcal</small>`:""}</span></div>`}).join("")+`<div class="note" id="daySum"></div>`;if(T)T.sum("#daySum")};
   show(0);app._show=show;window.scrollTo(0,0);
 }

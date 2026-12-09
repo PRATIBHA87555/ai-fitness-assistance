@@ -29,12 +29,32 @@
     return cfg;
   }
 
+  let googleEnabled = true;
+
   async function initSupabase() {
     await loadConfig();
     if (cfg.supabaseEnabled && cfg.supabaseUrl && cfg.supabaseAnonKey) {
       try {
         const mod = await import("https://esm.sh/@supabase/supabase-js@2");
-        sb = mod.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
+        sb = mod.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
+          auth: { detectSessionInUrl: true, persistSession: true, autoRefreshToken: true }
+        });
+        // Detect if Google OAuth is enabled in Supabase project settings
+        try {
+          const sr = await fetch(`${cfg.supabaseUrl}/auth/v1/settings`, { headers: { apikey: cfg.supabaseAnonKey } });
+          if (sr.ok) {
+            const sj = await sr.json();
+            googleEnabled = Boolean(sj?.external?.google);
+          }
+        } catch {}
+
+        // Show OAuth callback error if redirected back with error_description
+        const urlParams = new URLSearchParams(location.search);
+        const oauthErr = urlParams.get("error_description") || new URLSearchParams(location.hash.replace(/^#/, "")).get("error_description");
+        if (oauthErr && window.FSToast) {
+          FSToast.show("Login error: " + oauthErr.slice(0, 80), "⚠️", "warn", 5000);
+        }
+
         const { data } = await sb.auth.getSession();
         if (data && data.session) {
           currentUser = data.session.user;
@@ -309,17 +329,19 @@
         <form id="fsAuthForm" class="fs-auth-form">
           <input type="text" id="fsAuthName" placeholder="Your name (for new accounts)" autocomplete="name">
           <input type="email" id="fsAuthEmail" placeholder="Email address" required autocomplete="email">
-          <input type="password" id="fsAuthPass" placeholder="Password (min 6 chars)" required minlength="6" autocomplete="current-password">
+          <input type="password" id="fsAuthPass" placeholder="Password (min 6 chars)" minlength="6" autocomplete="current-password">
           <p class="err" id="fsAuthErr"></p>
           <div style="display:flex;gap:8px">
             <button type="submit" class="btn" data-mode="signin" style="flex:1">Sign In</button>
             <button type="button" class="btn ghost" id="fsSignUpBtn" style="flex:1">Create Account</button>
           </div>
+          ${sb ? `<button type="button" class="btn ghost" id="fsMagicBtn" style="width:100%;font-size:0.86rem">✨ Send 1-Tap Magic Login Link to Email</button>` : ""}
         </form>
       `;
 
       const errEl = document.getElementById("fsAuthErr");
       const handleAuth = async (isSignUp) => {
+        errEl.style.color = "";
         errEl.textContent = "";
         const name = document.getElementById("fsAuthName").value.trim();
         const email = document.getElementById("fsAuthEmail").value.trim();
@@ -361,8 +383,44 @@
 
       document.getElementById("fsAuthForm").onsubmit = e => { e.preventDefault(); handleAuth(false); };
       document.getElementById("fsSignUpBtn").onclick = () => handleAuth(true);
+      if (document.getElementById("fsMagicBtn")) {
+        document.getElementById("fsMagicBtn").onclick = async () => {
+          errEl.style.color = "";
+          errEl.textContent = "";
+          const email = document.getElementById("fsAuthEmail").value.trim();
+          if (!email) { errEl.textContent = "Enter your email address first to receive a Magic Link."; return; }
+          const { error } = await sb.auth.signInWithOtp({
+            email,
+            options: { emailRedirectTo: location.origin + location.pathname }
+          });
+          if (error) { errEl.textContent = error.message; return; }
+          errEl.style.color = "var(--good)";
+          errEl.textContent = "✓ Magic login link sent! Open your email inbox to sign in instantly.";
+        };
+      }
       if (document.getElementById("fsGoogleBtn")) {
-        document.getElementById("fsGoogleBtn").onclick = () => sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: location.href } });
+        document.getElementById("fsGoogleBtn").onclick = async () => {
+          errEl.style.color = "";
+          errEl.textContent = "";
+          if (!googleEnabled) {
+            errEl.textContent = "Google OAuth is not enabled in Supabase yet (Dashboard → Authentication → Providers → Google). Please use Email/Password or Magic Link below!";
+            return;
+          }
+          const btn = document.getElementById("fsGoogleBtn");
+          btn.disabled = true;
+          btn.textContent = "Connecting to Google...";
+          const { data, error } = await sb.auth.signInWithOAuth({
+            provider: "google",
+            options: { redirectTo: location.origin + location.pathname }
+          });
+          if (error) {
+            btn.disabled = false;
+            btn.textContent = "G Continue with Google";
+            errEl.textContent = error.message || "Google sign-in failed. Check Supabase Redirect URLs.";
+          } else if (data?.url) {
+            location.href = data.url;
+          }
+        };
       }
     }
     dlg.showModal();

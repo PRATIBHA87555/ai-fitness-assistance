@@ -2158,6 +2158,40 @@ html, body {
   }
 }
 
+.fs-calc-details {
+  margin-top: 22px;
+  border: 1.5px solid var(--line);
+  border-radius: 18px;
+  padding: 14px 18px;
+  background: var(--bg);
+}
+
+.fs-calc-details summary {
+  font-weight: 700;
+  cursor: pointer;
+  color: var(--brand);
+  list-style: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.fs-calc-details summary::after {
+  content: "▾";
+  font-size: 1.1rem;
+}
+
+.fs-calc-details[open] summary::after {
+  content: "▴";
+}
+
+.ai-lang-chip {
+  border-color: var(--brand) !important;
+  color: var(--brand) !important;
+  font-weight: 700 !important;
+}
+
+
 
 
 

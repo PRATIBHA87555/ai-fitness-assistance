@@ -3,7 +3,8 @@
 let A={};try{A=JSON.parse(localStorage.getItem("fs")||"{}")}catch(e){}
 let P=null;try{P=JSON.parse(localStorage.getItem("fs_plan")||"null")}catch(e){}
 const w=+A.weight||0,C=A.cond||[],nm=A.name?A.name+", ":"";
-const hiRe=/[\u0900-\u097F]|\b(kya|kaise|kaisa|mujhe|mera|meri|hai|hoga|karu|karna|dard|khana|kitna|kitni|vajan|wazan|patla|moti|chahiye|batao|bataiye)\b/i;
+const hiRe=/[\u0900-\u097F]|\b(kya|kaise|kaisa|kaisi|mujhe|mera|meri|mere|hai|hain|ho|hoga|karu|karo|karein|karna|karni|dard|khana|khane|peene|kitna|kitni|kitne|vajan|wazan|patla|mota|moti|chahiye|batao|bataiye|bataye|samjhao|pet|charbi|subah|shaam|raat|aaj|kal|din|sehat|ghutne|kamar|gardan|kasrat|paani|pani|namaste|bhai|yaar|theek|accha|achha|zyada|kam|bahut|nahi|nhi|haan|han|kahan|kaun|kyu|kyon)\b/i;
+let voiceLang=localStorage.getItem("fs_ai_lang")||"auto"; // "auto" | "hi" | "en"
 const pro=P?`${P.pro} g a day (your plan target)`:w?`about ${Math.round(w*1.2)} to ${Math.round(w*1.6)} g a day`:"about 1.2 to 1.6 g per kg of body weight";
 const proH=P?`roz ${P.pro} gram (aapke plan ka target)`:w?`roz lagbhag ${Math.round(w*1.2)} se ${Math.round(w*1.6)} gram`:"body weight ke hisaab se 1.2 se 1.6 gram per kg";
 const tn=new Date().toLocaleDateString("en-US",{weekday:"short"}),W=P?P.wk:[],td=W.find(x=>x.d==tn)||W.find(x=>x.d=="Daily"),nx=W[0],NP="Please build your plan first (tap Build my plan) so I can answer from your own data.",NPh="Pehle apna plan banayein (Build my plan) taaki main aapke apne data se jawab de sakoon.";
@@ -29,14 +30,14 @@ const safety={en:C.some(c=>c!="none")?"Note: you listed health conditions, so pl
 const hist=[];
 const ctx=()=>{let L={};try{L=JSON.parse(localStorage.getItem("fs_log")||"{}")}catch(e){}return {healthFlag:window.FSHealth&&FSHealth.flag(),goal:A.goal,level:A.level,age:A.age,gender:A.gender,height:A.height,weight:A.weight,daysPerWeek:A.days,place:A.place,activity:A.activity,conditions:C,diet:A.diet,plan:P?{kcal:P.kcal,protein:P.pro,week:P.wk}:null,recentWorkouts:Object.keys(L).sort().slice(-7).map(k=>({date:k,done:Object.keys(L[k].x),kcal:Object.values(L[k].x).reduce((a,b)=>a+b,0)}))}};
 async function reply(q){
-  const hi=hiRe.test(q);
+  const hi=voiceLang==="hi"||(voiceLang==="auto"&&hiRe.test(q));
   if(window.FSLocalAI){try{if(!FSLocalAI.ready()&&FSLocalAI.wanted())await FSLocalAI.load();if(FSLocalAI.ready()){const t=await FSLocalAI.chat(q,hist.slice(-6),ctx());if(t){hist.push({role:"user",content:q},{role:"assistant",content:t});return t}}}catch(e){}}
   const aiUrl=window.FS_AI_URL||(window.FSSync&&FSSync.getConfig().aiEnabled?"/api/coach":"");
   if(aiUrl)try{
     const c=new AbortController(),t=setTimeout(()=>c.abort(),25000);
     const hdr={"Content-Type":"application/json"};
     const tok=window.FSSync&&FSSync.getToken();if(tok)hdr.Authorization="Bearer "+tok;
-    const r=await fetch(aiUrl,{method:"POST",headers:hdr,signal:c.signal,body:JSON.stringify({message:q,history:hist.slice(-8),profile:ctx()})});
+    const r=await fetch(aiUrl,{method:"POST",headers:hdr,signal:c.signal,body:JSON.stringify({message:q,history:hist.slice(-8),profile:ctx(),voiceLang})});
     clearTimeout(t);
     if(r.ok){const j=await r.json();if(j.reply){hist.push({role:"user",content:q},{role:"assistant",content:j.reply});return j.reply}}
   }catch(e){}
@@ -55,18 +56,55 @@ const $=s=>document.querySelector(s),M=$("#aiM");
 const esc=s=>s.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c])),rich=s=>esc(s).replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/^[-*] (.+)$/gm,"• $1").replace(/\n/g,"<br>");
 
 let autoVoice = true; // Enabled by default for interactive speech
+let cachedVoices = [];
+function loadVoices(){if(window.speechSynthesis)cachedVoices=speechSynthesis.getVoices()||[]}
+if(window.speechSynthesis){loadVoices();speechSynthesis.onvoiceschanged=loadVoices}
+function pickVoice(langCode){
+  if(!cachedVoices.length)loadVoices();
+  const isHi=langCode.startsWith("hi");
+  if(isHi){
+    return cachedVoices.find(v=>/google.*हिन्दी|google.*hindi|lekha|swara|madhur|kalpana|hemant/i.test(v.name))
+      || cachedVoices.find(v=>/^hi[-_]?/i.test(v.lang))
+      || cachedVoices.find(v=>/hindi|हिन्दी/i.test(v.name))
+      || null;
+  }
+  return cachedVoices.find(v=>/en[-_]IN/i.test(v.lang)&&/rishi|veena|neerja|google|india/i.test(v.name))
+    || cachedVoices.find(v=>/en[-_]IN/i.test(v.lang))
+    || cachedVoices.find(v=>/^en/i.test(v.lang))
+    || null;
+}
+function chunkText(str){
+  const parts=str.split(/(?<=[।.!?])\s+/).filter(Boolean);
+  const out=[];let cur="";
+  for(const p of parts){
+    if((cur+" "+p).length>160){if(cur)out.push(cur);cur=p}
+    else cur=cur?cur+" "+p:p;
+  }
+  if(cur)out.push(cur);
+  return out.length?out:[str];
+}
 function speak(text){
   if(!window.speechSynthesis)return;
   window.speechSynthesis.cancel();
-  const clean=text.replace(/<[^>]*>/g,"").replace(/\*\*(.*?)\*\*/g,"$1").replace(/[#*•]/g,"").trim();
+  const clean=text.replace(/<[^>]*>/g,"").replace(/\*\*(.*?)\*\*/g,"$1").replace(/[#*•]/g,"").replace(/\s+/g," ").trim();
   if(!clean)return;
-  const u=new SpeechSynthesisUtterance(clean);
-  u.lang=hiRe.test(clean)?"hi-IN":"en-IN";
-  u.rate=1.0;
+  const isHi=voiceLang==="hi"||(voiceLang==="auto"&&(hiRe.test(clean)||/[\u0900-\u097F]/.test(clean)));
+  const lang=isHi?"hi-IN":"en-IN";
+  const chosen=pickVoice(lang);
   const btn=$("#aiSpeechTgl");
   if(btn)btn.classList.add("speaking");
-  u.onend=u.onerror=()=>{if(btn)btn.classList.remove("speaking")};
-  window.speechSynthesis.speak(u);
+  const chunks=chunkText(clean);
+  chunks.forEach((chunk,idx)=>{
+    const u=new SpeechSynthesisUtterance(chunk);
+    u.lang=lang;
+    if(chosen)u.voice=chosen;
+    u.rate=isHi?0.96:1.0;
+    u.pitch=1.0;
+    if(idx===chunks.length-1){
+      u.onend=u.onerror=()=>{if(btn)btn.classList.remove("speaking")};
+    }
+    window.speechSynthesis.speak(u);
+  });
 }
 function stopSpeech(){
   if(window.speechSynthesis)window.speechSynthesis.cancel();
@@ -86,7 +124,8 @@ const add=(t,c)=>{
   M.scrollTop=M.scrollHeight;
 };
 
-$("#aiQ").innerHTML=["Today's workout","My calories","Knee pain kya karu?","Find online doctor","Find online trainer"].map(q=>`<button type="button" class="chip">${q}</button>`).join("");
+const langLabel=()=>voiceLang==="hi"?"🇮🇳 हिंदी":voiceLang==="en"?"🇬🇧 English":"🌐 Auto";
+$("#aiQ").innerHTML=`<button type="button" class="chip ai-lang-chip" id="aiLangTgl" title="Switch AI Voice Language">${langLabel()}</button>`+["Today's workout","My calories","Knee pain kya karu?","आज का वर्कआउट बताओ","Find online doctor"].map(q=>`<button type="button" class="chip">${q}</button>`).join("");
 const SYM=["I have chest pain","I feel breathless","I feel dizzy","My knee hurts a lot","I have back pain","I have swelling after exercise","My BP or sugar is high"];
 const addH=h=>{const d=document.createElement("div");d.className="aiMsg b hwrap";d.innerHTML=h;M.appendChild(d);M.scrollTop=M.scrollHeight};
 function healthMenu(){add("Tell me what you feel, or tap one. I will suggest the right doctor and trainer. I am not a doctor and this is not a diagnosis.","b");const t=FSHealth.profile(A,P&&P.ws&&P.ws.cat);if(t)addH(FSHealth.card(t,0));else addH(FSHealth.card({lv:"consult",doc:["gp"]},0));const d=document.createElement("div");d.className="aiQ";d.innerHTML=SYM.map(q=>`<button type="button" class="chip">${q}</button>`).join("");M.appendChild(d);M.scrollTop=M.scrollHeight}
@@ -145,11 +184,17 @@ $("#aiMic").onclick=()=>{
   if(!SR){add("Voice input is not supported in this browser. Please type your question.","b");return}
   stopSpeech();
   const r=new SR(),b=$("#aiMic");
-  r.lang="hi-IN";
+  r.lang=voiceLang==="en"?"en-IN":"hi-IN";
+  r.interimResults=false;
   b.classList.add("recording");
   b.textContent="🔴";
-  r.onresult=e=>{b.classList.remove("recording");b.textContent="🎤";ask(e.results[0][0].transcript, true)};
-  r.onerror=()=>{b.classList.remove("recording");b.textContent="🎤";add("I could not hear you. Please try again or type.","b")};
+  r.onresult=e=>{
+    b.classList.remove("recording");b.textContent="🎤";
+    const spoken=e.results[0][0].transcript;
+    if(voiceLang==="auto"&&/[\u0900-\u097F]/.test(spoken)){voiceLang="hi";try{localStorage.setItem("fs_ai_lang","hi")}catch{}const lb=$("#aiLangTgl");if(lb)lb.textContent=langLabel()}
+    ask(spoken, true);
+  };
+  r.onerror=()=>{b.classList.remove("recording");b.textContent="🎤";add(voiceLang==="hi"?"माफ़ कीजिए, आवाज़ साफ नहीं आई। कृपया फिर से बोलें या टाइप करें।":"I could not hear you clearly. Please try again or type.","b")};
   r.onend=()=>{b.classList.remove("recording");b.textContent="🎤"};
   r.start();
 };
@@ -169,6 +214,15 @@ M.onclick=e=>{
   const a=e.target.dataset&&e.target.dataset.ask;if(a)ask(a);else if(e.target.classList.contains("chip"))ask(e.target.textContent)
 };
 $("#aiX").onclick=()=>{stopSpeech();$("#aiP").hidden=true};
-$("#aiQ").onclick=e=>{if(e.target.classList.contains("chip"))ask(e.target.textContent)};
+$("#aiQ").onclick=e=>{
+  if(e.target.id==="aiLangTgl"){
+    voiceLang=voiceLang==="auto"?"hi":voiceLang==="hi"?"en":"auto";
+    try{localStorage.setItem("fs_ai_lang",voiceLang)}catch{}
+    e.target.textContent=langLabel();
+    if(window.FSToast)FSToast.show(`AI Voice: ${langLabel()}`, "🗣️", "good", 2200);
+    return;
+  }
+  if(e.target.classList.contains("chip"))ask(e.target.textContent);
+};
 $("#aiF").onsubmit=e=>{e.preventDefault();const i=$("#aiI");ask(i.value);i.value=""};
 })();
