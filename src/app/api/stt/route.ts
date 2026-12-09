@@ -1,13 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 
 const STT_MODELS = [
-  "gemini-2.5-flash-lite",
-  "gemini-2.0-flash",
   "gemini-2.5-flash",
-  "gemini-2.0-flash-lite"
+  "gemini-2.0-flash",
+  "gemini-2.5-flash-lite"
 ];
 
-async function fetchWithTimeout(url: string, init: RequestInit, ms = 4800) {
+async function fetchWithTimeout(url: string, init: RequestInit, ms = 6500) {
   const c = new AbortController();
   const t = setTimeout(() => c.abort(), ms);
   try {
@@ -20,13 +19,15 @@ async function fetchWithTimeout(url: string, init: RequestInit, ms = 4800) {
 export async function POST(req: NextRequest) {
   const b = await req.json().catch(() => ({}));
   let audioBase64 = String(b.audioBase64 || "");
-  let mimeType = String(b.mimeType || "audio/webm").split(";")[0].trim();
+  let mimeType = String(b.mimeType || "audio/webm").split(";")[0].trim().toLowerCase();
+  if (mimeType === "audio/mp3") mimeType = "audio/mpeg";
   const language = String(b.language || "auto");
 
   if (audioBase64.startsWith("data:")) {
     const m = audioBase64.match(/^data:(audio\/[\w.+-]+);base64,(.+)$/);
     if (m) {
-      mimeType = m[1].split(";")[0];
+      mimeType = m[1].split(";")[0].toLowerCase();
+      if (mimeType === "audio/mp3") mimeType = "audio/mpeg";
       audioBase64 = m[2];
     }
   }
@@ -70,7 +71,7 @@ export async function POST(req: NextRequest) {
             generationConfig: { maxOutputTokens: 300, temperature: 0.1 }
           })
         },
-        4800
+        6000
       );
 
       if (r.ok) {

@@ -93,6 +93,8 @@ export default function AssistantWidget() {
   const chunksRef = useRef<Blob[]>([]);
   const recTimerRef = useRef<any>(null);
   const recStartedRef = useRef<number>(0);
+  const liveSpeechRef = useRef<any>(null);
+  const liveTranscriptRef = useRef<string>("");
 
   // Restore language preference & stored chat + voice notes
   useEffect(() => {
@@ -357,6 +359,12 @@ export default function AssistantWidget() {
     }
     setRecording(false);
     setRecSec(0);
+    if (liveSpeechRef.current) {
+      try {
+        liveSpeechRef.current.stop();
+      } catch {}
+      liveSpeechRef.current = null;
+    }
     if (cancelOnly && mediaRecRef.current) {
       mediaRecRef.current.onstop = null;
       try {
@@ -371,12 +379,34 @@ export default function AssistantWidget() {
 
   async function startVoiceNoteRecording() {
     stopSpeech();
+    liveTranscriptRef.current = "";
 
     // Check MediaRecorder support for true audio recording + Gemini STT
     if (typeof MediaRecorder !== "undefined" && navigator.mediaDevices?.getUserMedia) {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         streamRef.current = stream;
+
+        // Run browser Web Speech Recognition silently in parallel as instant local backup transcript
+        const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+        if (SR) {
+          try {
+            const sr = new SR();
+            liveSpeechRef.current = sr;
+            sr.lang = voiceLang === "hi" ? "hi-IN" : "en-IN";
+            sr.continuous = true;
+            sr.interimResults = true;
+            sr.onresult = (ev: any) => {
+              let full = "";
+              for (let k = 0; k < ev.results.length; k++) {
+                full += (ev.results[k][0]?.transcript || "") + " ";
+              }
+              liveTranscriptRef.current = full.trim();
+            };
+            sr.onerror = () => {};
+            sr.start();
+          } catch {}
+        }
 
         const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
           ? "audio/webm;codecs=opus"
@@ -398,6 +428,7 @@ export default function AssistantWidget() {
         recorder.onstop = async () => {
           const elapsed = Math.max(1, Math.round((Date.now() - recStartedRef.current) / 1000));
           const blob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
+          const backupTranscript = liveTranscriptRef.current.trim();
           cleanupRecorder(false);
           if (blob.size < 250) return;
 
@@ -417,8 +448,9 @@ export default function AssistantWidget() {
                 })
               });
               const j = await r.json();
-              if (r.ok && j.transcript) {
-                await ask(j.transcript, true, { audioDataUrl: dataUrl, durationSec: elapsed });
+              const finalTranscript = (r.ok && j.transcript) ? j.transcript : backupTranscript;
+              if (finalTranscript) {
+                await ask(finalTranscript, true, { audioDataUrl: dataUrl, durationSec: elapsed });
               } else {
                 setMessages(prev => [
                   ...prev,
@@ -430,10 +462,14 @@ export default function AssistantWidget() {
                 ]);
               }
             } catch {
-              setMessages(prev => [
-                ...prev,
-                { id: msgIdRef.current++, who: "b", text: "Voice upload paused. Please check your connection and try again." }
-              ]);
+              if (backupTranscript) {
+                await ask(backupTranscript, true, { audioDataUrl: dataUrl, durationSec: elapsed });
+              } else {
+                setMessages(prev => [
+                  ...prev,
+                  { id: msgIdRef.current++, who: "b", text: "Voice upload paused. Please check your connection and try again." }
+                ]);
+              }
             } finally {
               setTranscribing(false);
             }

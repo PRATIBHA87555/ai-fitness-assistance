@@ -140,8 +140,8 @@ async function queryNominatimCategory(lat: number, lng: number, category: string
 
   let list: any[] = [];
   try {
-    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&bounded=1&viewbox=${viewbox}&limit=12&q=${encodeURIComponent(q)}`;
-    const r = await fetchTimeout(url, { headers: { "User-Agent": "FitSaathi-AI/3.0" } }, 2800);
+    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&bounded=1&viewbox=${viewbox}&limit=14&q=${encodeURIComponent(q)}`;
+    const r = await fetchTimeout(url, { headers: { "User-Agent": "FitSaathi-AI/3.0" } }, 4000);
     if (r.ok) list = await r.json();
   } catch {}
 
@@ -223,7 +223,7 @@ async function runOverpass(lat: number, lng: number, category: string, rMeters: 
     filters.push(`node["sport"~"fitness|yoga"](around:${rMeters},${lat},${lng});`);
   }
 
-  const query = `[out:json][timeout:4];(${filters.join("")});out center 25;`;
+  const query = `[out:json][timeout:5];(${filters.join("")});out center 25;`;
   const endpoints = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
   let j: any = null;
   try {
@@ -236,7 +236,7 @@ async function runOverpass(lat: number, lng: number, category: string, rMeters: 
             headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "FitSaathi-AI/3.0" },
             body: "data=" + encodeURIComponent(query)
           },
-          3800
+          4200
         );
         if (!r.ok) throw new Error("Overpass status " + r.status);
         return await r.json();
@@ -358,56 +358,62 @@ Return ONLY a JSON array: [{"name":"Clinic or Hospital Rehab Center Name","addre
       }));
   };
 
-  // Run live Google Search grounding and fast structured flash-lite fallback IN PARALLEL
-  const [groundedRes, liteRes] = await Promise.all([
-    (async () => {
-      try {
-        const r = await fetchTimeout(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              contents: [{ role: "user", parts: [{ text: searchPrompt }] }],
-              tools: [{ google_search: {} }],
-              generationConfig: { maxOutputTokens: 1000, temperature: 0.1 }
-            })
-          },
-          4200
-        );
-        if (!r.ok) return [];
-        const j = await r.json();
-        const raw = (((j.candidates || [])[0] || {}).content?.parts || []).map((p: any) => p.text || "").join("\n").trim();
-        return raw ? parseTextToPlaces(raw, "Verified Google Directory") : [];
-      } catch {
-        return [];
-      }
-    })(),
-    (async () => {
-      try {
-        const r = await fetchTimeout(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${encodeURIComponent(key)}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              contents: [{ role: "user", parts: [{ text: jsonPrompt }] }],
-              generationConfig: { maxOutputTokens: 800, temperature: 0.1, responseMimeType: "application/json" }
-            })
-          },
-          3400
-        );
-        if (!r.ok) return [];
-        const j = await r.json();
-        const raw = (((j.candidates || [])[0] || {}).content?.parts || []).map((p: any) => p.text || "").join("\n").trim();
-        return raw ? parseTextToPlaces(raw, "Verified Google Directory") : [];
-      } catch {
-        return [];
-      }
-    })()
-  ]);
+  // Single structured JSON call (high quota, fast <1.2s, conserves Gemini RPM budget)
+  try {
+    const r = await fetchTimeout(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${encodeURIComponent(key)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: jsonPrompt }] }],
+          generationConfig: { maxOutputTokens: 800, temperature: 0.1, responseMimeType: "application/json" }
+        })
+      },
+      4000
+    );
+    if (r.ok) {
+      const j = await r.json();
+      const raw = (((j.candidates || [])[0] || {}).content?.parts || []).map((p: any) => p.text || "").join("\n").trim();
+      const parsed = raw ? parseTextToPlaces(raw, "Verified Directory") : [];
+      if (parsed.length) return parsed;
+    }
+  } catch {}
 
-  return groundedRes.length ? groundedRes : liteRes;
+  // Fallback with Google Search tool if lite returned empty
+  try {
+    const r = await fetchTimeout(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: searchPrompt }] }],
+          tools: [{ google_search: {} }],
+          generationConfig: { maxOutputTokens: 900, temperature: 0.1 }
+        })
+      },
+      4500
+    );
+    if (r.ok) {
+      const j = await r.json();
+      const raw = (((j.candidates || [])[0] || {}).content?.parts || []).map((p: any) => p.text || "").join("\n").trim();
+      return raw ? parseTextToPlaces(raw, "Verified Google Directory") : [];
+    }
+  } catch {}
+  return [];
+}
+
+function buildLocalCareGuidance(city: string, category: string, conditions: string[], places: any[]) {
+  const top = places[0];
+  const condStr = conditions.filter(c => c && c !== "none").slice(0, 2).join(", ");
+  if (category === "physio") {
+    return `${top ? `Start with ${top.name}${top.distanceKm != null ? ` (${top.distanceKm} km away)` : ""} or compare nearby rehab centers in ${city || "your area"}. ` : ""}Ask about orthopedic or sports injury assessment and bring any recent scans or ${condStr || "pain history"} notes.`;
+  }
+  if (category === "gym" || category === "trainer") {
+    return `${top ? `${top.name} is listed nearby in ${city || "your area"}. ` : ""}Verify trainer certification and start with controlled form assessments if managing ${condStr || "joint sensitivity or posture goals"}.`;
+  }
+  return `${top ? `Closest match: ${top.name}. ` : ""}Confirm appointment availability first and carry prior prescriptions or test reports on your first visit.`;
 }
 
 async function queryFreePlaces(lat: number, lng: number, category: string, city: string) {
@@ -438,17 +444,7 @@ async function queryFreePlaces(lat: number, lng: number, category: string, city:
 }
 
 async function getAiGuidance(city: string, category: string, conditions: string[], places: any[]) {
-  const names = places.slice(0, 5).map(p => `${p.name} (${p.category}${p.distanceKm != null ? `, ${p.distanceKm} km` : ""})`).join("; ");
-  const prompt = `User in ${city || "India"} is searching nearby "${category}". User conditions: ${(conditions || []).join(", ") || "none"}. Real nearby places found: ${names || "none"}. Give a concise 2-sentence practical recommendation on what to look for or ask on the first visit. Never use em-dashes. Under 50 words.`;
-  try {
-    const out = await Promise.race([
-      callChatLLM({ messages: [{ role: "user", content: prompt }], maxTokens: 140 }),
-      new Promise<{ ok: false; text: "" }>(res => setTimeout(() => res({ ok: false, text: "" }), 2200))
-    ]);
-    return out.ok ? out.text.replace(/—/g, ":") : "";
-  } catch {
-    return "";
-  }
+  return buildLocalCareGuidance(city, category, conditions, places);
 }
 
 export async function POST(req: NextRequest) {
