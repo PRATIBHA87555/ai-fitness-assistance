@@ -67,28 +67,38 @@ async function runOverpass(lat, lng, category, rMeters) {
   const filters = [];
   if (category === "all" || category === "doctor") {
     filters.push(`node["amenity"~"clinic|doctors|hospital"](around:${rMeters},${lat},${lng});`);
-    filters.push(`way["amenity"~"clinic|doctors|hospital"](around:${rMeters},${lat},${lng});`);
-    filters.push(`node["healthcare"~"doctor|clinic|hospital"](around:${rMeters},${lat},${lng});`);
+    if (rMeters <= 7000) filters.push(`way["amenity"~"clinic|doctors|hospital"](around:${rMeters},${lat},${lng});`);
   }
   if (category === "all" || category === "physio") {
     filters.push(`node["healthcare"~"physiotherapist|rehabilitation"](around:${rMeters},${lat},${lng});`);
-    filters.push(`way["healthcare"~"physiotherapist|rehabilitation"](around:${rMeters},${lat},${lng});`);
-    filters.push(`node["name"~"physio|rehab|ortho",i](around:${rMeters},${lat},${lng});`);
+    if (rMeters <= 7000) filters.push(`way["healthcare"~"physiotherapist|rehabilitation"](around:${rMeters},${lat},${lng});`);
   }
   if (category === "all" || category === "gym" || category === "trainer") {
     filters.push(`node["leisure"~"fitness_centre|sports_centre"](around:${rMeters},${lat},${lng});`);
-    filters.push(`way["leisure"~"fitness_centre|sports_centre"](around:${rMeters},${lat},${lng});`);
-    filters.push(`node["sport"~"fitness|yoga|gym"](around:${rMeters},${lat},${lng});`);
+    filters.push(`node["sport"~"fitness|yoga"](around:${rMeters},${lat},${lng});`);
+    if (rMeters <= 7000) filters.push(`way["leisure"~"fitness_centre|sports_centre"](around:${rMeters},${lat},${lng});`);
   }
 
-  const query = `[out:json][timeout:14];(${filters.join("")});out center 30;`;
-  const r = await fetch("https://overpass-api.de/api/interpreter", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "FitSaathi-AI/2.0" },
-    body: "data=" + encodeURIComponent(query)
-  });
-  if (!r.ok) return [];
-  const j = await r.json();
+  const query = `[out:json][timeout:10];(${filters.join("")});out center 30;`;
+  const endpoints = [
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter"
+  ];
+  let j = null;
+  for (const ep of endpoints) {
+    try {
+      const r = await fetch(ep, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "FitSaathi-AI/2.0" },
+        body: "data=" + encodeURIComponent(query)
+      });
+      if (r.ok) {
+        j = await r.json();
+        break;
+      }
+    } catch {}
+  }
+  if (!j) return [];
   const seen = new Set();
   const items = [];
   for (const el of (j.elements || [])) {
