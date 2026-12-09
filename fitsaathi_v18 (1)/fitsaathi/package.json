@@ -1,8 +1,0 @@
-{
-  "name": "fitsaathi",
-  "version": "2.0.0",
-  "description": "FitSaathi - AI Fitness Coach for India with Supabase Auth, Razorpay Subscriptions & MediaPipe Posture AI",
-  "engines": {
-    "node": ">=18.0.0"
-  }
-}
