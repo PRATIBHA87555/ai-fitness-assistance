@@ -1721,6 +1721,444 @@ nav .btn:hover {
   justify-content: space-between;
 }
 
+/* --- Mobile Hamburger & Slide-Down Drawer --- */
+.fs-mob-btn {
+  display: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.fs-mob-drawer {
+  position: sticky;
+  top: 68px;
+  z-index: 49;
+  margin: -6px auto 16px;
+  padding: 10px;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--card) 96%, transparent);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--line);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fs-mob-drawer[hidden] {
+  display: none !important;
+}
+
+.fs-mob-drawer a {
+  display: flex;
+  align-items: center;
+  padding: 11px 14px;
+  border-radius: 12px;
+  font-size: 0.94rem;
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: none;
+  transition: background 0.15s;
+}
+
+.fs-mob-drawer a:hover,
+.fs-mob-drawer a:active {
+  background: var(--mint);
+  color: var(--brand);
+}
+
+.fs-mob-drawer a.fs-mob-pro {
+  margin-top: 4px;
+  background: color-mix(in srgb, var(--brand) 12%, var(--mint));
+  color: var(--brand);
+}
+
+/* ==========================================================================
+   COMPREHENSIVE MOBILE RESPONSIVE POLISH (<= 860px & <= 540px)
+   ========================================================================== */
+html, body {
+  overflow-x: clip;
+  max-width: 100%;
+}
+
+@media (max-width: 860px) {
+  .wrap {
+    padding: 0 16px !important;
+  }
+
+  /* Clean single-row pill navbar on mobile */
+  nav {
+    top: 8px !important;
+    margin: 8px auto 14px !important;
+    padding: 7px 12px 7px 16px !important;
+    border-radius: 999px !important;
+    gap: 8px !important;
+  }
+
+  .logo {
+    font-size: 1.22rem !important;
+    flex-shrink: 0;
+  }
+
+  .nav-r {
+    gap: 6px !important;
+  }
+
+  .nav-r a.h,
+  .nav-r a.btn,
+  .nav-drop {
+    display: none !important;
+  }
+
+  .fs-mob-btn {
+    display: grid;
+  }
+
+  .fs-auth-pill {
+    padding: 5px 10px !important;
+    font-size: 0.78rem !important;
+    gap: 5px !important;
+  }
+
+  .nav-r .tgl {
+    width: 34px !important;
+    height: 34px !important;
+  }
+
+  .fs-mob-btn {
+    width: 34px !important;
+    height: 34px !important;
+  }
+
+  /* Hero & Sections */
+  section {
+    padding: 36px 0 !important;
+  }
+
+  .hero {
+    padding: 12px 0 32px !important;
+    gap: 22px !important;
+  }
+
+  h1 {
+    font-size: clamp(1.95rem, 8.2vw, 2.7rem) !important;
+    line-height: 1.1 !important;
+  }
+
+  h2 {
+    font-size: clamp(1.45rem, 6vw, 2rem) !important;
+  }
+
+  .hero .lead {
+    font-size: 0.98rem !important;
+    margin: 12px 0 18px !important;
+  }
+
+  .cta {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    gap: 10px !important;
+  }
+
+  .cta .btn {
+    padding: 12px 14px !important;
+    font-size: 0.9rem !important;
+    text-align: center;
+    width: 100%;
+  }
+
+  .heroPhoto {
+    border-radius: 20px !important;
+  }
+
+  .heroPhoto img {
+    height: 230px !important;
+  }
+
+  /* Stats strip */
+  .stats {
+    gap: 10px !important;
+  }
+
+  .stats div {
+    padding: 12px 14px !important;
+    border-radius: 14px !important;
+  }
+
+  .stats b {
+    font-size: 1.2rem !important;
+  }
+
+  .stats span {
+    font-size: 0.8rem !important;
+  }
+
+  /* Personalized Welcome Banner */
+  .fs-welcome-banner {
+    margin: 8px 0 16px !important;
+  }
+
+  .fs-personal-card {
+    padding: 16px !important;
+    gap: 12px !important;
+  }
+
+  .fs-personal-left {
+    min-width: 0 !important;
+    width: 100% !important;
+  }
+
+  .fs-personal-actions {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .fs-personal-actions .btn {
+    flex: 1;
+    min-width: 130px;
+    text-align: center;
+    padding: 10px 12px !important;
+    font-size: 0.84rem !important;
+  }
+
+  /* Photo band & CTA band */
+  .pb {
+    min-height: 280px !important;
+    border-radius: 20px !important;
+  }
+
+  .pbTxt {
+    padding: 20px !important;
+  }
+
+  .cta-band {
+    padding: 24px 20px !important;
+    border-radius: 20px !important;
+  }
+
+  .cta-band .btn {
+    width: 100%;
+    text-align: center;
+  }
+
+  /* Cards & Grids */
+  .card {
+    padding: 18px !important;
+    border-radius: 18px !important;
+  }
+
+  .grid3, .grid4, .expgrid, .fs-food-grid, .fs-swaps-grid, .fs-plan-cards, .fs-pricing-grid {
+    grid-template-columns: 1fr !important;
+    gap: 12px !important;
+  }
+
+  /* Calculator */
+  .fs-calc-body {
+    padding: 16px !important;
+    gap: 18px !important;
+  }
+
+  .fs-result-card {
+    padding: 16px !important;
+  }
+
+  .fs-macro-split {
+    gap: 8px !important;
+  }
+
+  .fs-macro-box {
+    padding: 10px 6px !important;
+  }
+
+  .fs-macro-box b {
+    font-size: 1.05rem !important;
+  }
+
+  .fs-hr-zone-row {
+    flex-wrap: wrap;
+    gap: 8px !important;
+  }
+
+  /* Food filter & nearby filter chips: clean horizontal scroll */
+  .fs-food-filter-chips,
+  .fs-nearby-cats,
+  .fs-calc-nav {
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    padding-bottom: 4px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .fs-food-filter-chips::-webkit-scrollbar,
+  .fs-nearby-cats::-webkit-scrollbar,
+  .fs-calc-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .fs-food-filter-chips .chip,
+  .fs-nearby-cats .chip,
+  .fs-calc-nav .chip {
+    flex-shrink: 0 !important;
+    white-space: nowrap !important;
+    padding: 7px 14px !important;
+    min-height: 36px !important;
+    font-size: 0.84rem !important;
+  }
+
+  /* Nearby Finder */
+  .fs-nearby-card {
+    padding: 16px !important;
+  }
+
+  .fs-nearby-head .btn {
+    width: 100%;
+    text-align: center;
+  }
+
+  .fs-nearby-bar .search {
+    min-width: 0 !important;
+    width: 100% !important;
+  }
+
+  .fs-nearby-bar .btn {
+    width: 100%;
+  }
+
+  /* Plan Page Exercises & Health Guard */
+  #app {
+    padding: 18px !important;
+  }
+
+  .ex, .row {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 8px !important;
+  }
+
+  .ex span:last-child {
+    font-size: 0.88rem;
+    color: var(--muted);
+  }
+
+  .exb {
+    margin-top: 8px !important;
+  }
+
+  .exb .camb {
+    margin-left: 0 !important;
+  }
+
+  /* AI Assistant Popup on Mobile */
+  .aiB {
+    right: 14px !important;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px)) !important;
+    padding: 11px 18px !important;
+    font-size: 0.92rem !important;
+  }
+
+  .fs-scroll-top {
+    right: 14px !important;
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px)) !important;
+    padding: 7px 12px !important;
+    font-size: 0.78rem !important;
+  }
+
+  .fs-rest-timer {
+    left: 14px !important;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px)) !important;
+    max-width: calc(100vw - 120px) !important;
+  }
+
+  .fs-rest-timer:not(.collapsed) {
+    max-width: calc(100vw - 28px) !important;
+    width: calc(100vw - 28px) !important;
+    z-index: 70 !important;
+  }
+
+  .aiP {
+    right: 10px !important;
+    left: 10px !important;
+    width: auto !important;
+    max-width: none !important;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px)) !important;
+    max-height: 78dvh !important;
+    border-radius: 20px !important;
+  }
+
+  .aiH {
+    padding: 10px 12px !important;
+    gap: 6px;
+  }
+
+  .ai-subtitle {
+    font-size: 0.68rem !important;
+  }
+
+  .aiH-actions {
+    gap: 4px !important;
+  }
+
+  .ai-ico-btn {
+    width: 28px !important;
+    height: 28px !important;
+    min-width: 28px !important;
+    min-height: 28px !important;
+    font-size: 0.76rem !important;
+  }
+
+  #aiF {
+    padding: 8px 10px 10px !important;
+    gap: 6px !important;
+  }
+
+  #aiF input {
+    min-width: 0 !important;
+    font-size: 0.92rem !important;
+    padding: 9px 12px !important;
+  }
+
+  #aiF .btn {
+    padding: 9px 14px !important;
+    font-size: 0.88rem !important;
+    flex-shrink: 0;
+  }
+
+  .mic {
+    min-width: 38px !important;
+    min-height: 38px !important;
+    flex-shrink: 0;
+  }
+}
+
+@media (max-width: 440px) {
+  .cta {
+    grid-template-columns: 1fr !important;
+  }
+
+  .ai-subtitle {
+    display: none !important;
+  }
+
+  .fs-food-macros {
+    padding: 8px 6px !important;
+    gap: 4px !important;
+  }
+
+  .fs-macro-chip b {
+    font-size: 0.92rem !important;
+  }
+}
+
+
 
 
 

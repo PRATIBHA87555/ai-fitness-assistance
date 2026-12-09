@@ -9,4 +9,34 @@ addEventListener("DOMContentLoaded",()=>{const nav=document.querySelector("nav")
   const b=document.createElement("button");b.className="tgl";b.type="button";b.setAttribute("aria-label","Toggle dark mode");
   const u=()=>{b.innerHTML=ic();b.title=dark()?"Switch to light mode":"Switch to dark mode"};u();
   b.onclick=()=>{const n=dark()?"light":"dark";r.dataset.theme=n;try{localStorage.setItem(k,n)}catch(e){}u()};
-  box.append(b)})})();
+  box.append(b);
+
+  // Mobile slide-down menu drawer (only displayed <= 860px)
+  const mb=document.createElement("button");mb.className="fs-mob-btn";mb.type="button";
+  mb.setAttribute("aria-label","Open navigation menu");mb.setAttribute("aria-expanded","false");
+  mb.innerHTML='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
+  box.append(mb);
+
+  const drawer=document.createElement("div");drawer.id="fsMobDrawer";drawer.className="fs-mob-drawer";drawer.hidden=true;
+  drawer.innerHTML=`
+    <a href="plan.html">📋 Build My Plan</a>
+    <a href="index.html#calc">🔥 Body Calculator &amp; Macros</a>
+    <a href="index.html#nutrition">🥗 Indian Nutrition &amp; Swaps</a>
+    <a href="demos.html">🎬 Exercise Videos (27)</a>
+    <a href="experts.html">📍 Nearby Doctors, Physios &amp; Gyms</a>
+    <a href="index.html#start">📊 Progress &amp; Hydration</a>
+    <a href="pricing.html" class="fs-mob-pro">✦ FitSaathi Pro &amp; Pricing</a>
+  `;
+  nav.insertAdjacentElement("afterend",drawer);
+  const toggleDrawer=force=>{
+    const open=force!=null?force:drawer.hidden;
+    drawer.hidden=!open;
+    mb.setAttribute("aria-expanded",String(open));
+    mb.innerHTML=open
+      ?'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>'
+      :'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
+  };
+  mb.onclick=e=>{e.stopPropagation();toggleDrawer()};
+  drawer.onclick=e=>{if(e.target.tagName==="A")toggleDrawer(false)};
+  document.addEventListener("click",e=>{if(!drawer.hidden&&!drawer.contains(e.target)&&!mb.contains(e.target))toggleDrawer(false)});
+})})();
