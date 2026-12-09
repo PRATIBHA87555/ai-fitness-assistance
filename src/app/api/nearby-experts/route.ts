@@ -131,7 +131,7 @@ async function queryNominatimCategory(lat: number, lng: number, category: string
 
   const qByCat: Record<string, string> = {
     physio: "physiotherapy",
-    gym: "gym",
+    gym: "fitness",
     trainer: "fitness",
     doctor: "clinic",
     all: "clinic"
@@ -333,7 +333,7 @@ Return ONLY a JSON array: [{"name":"Clinic or Hospital Rehab Center Name","addre
     if (!parsedItems.length) {
       for (const line of raw.split("\n")) {
         const clean = line.replace(/\[\d+\]/g, "").replace(/^[-*\d.)\s]+/, "").replace(/^ITEM:\s*/i, "").trim();
-        const sepMatch = clean.match(/^(.+?)\s*(?:\|| - | — |: )\s*(.+)$/);
+        const sepMatch = clean.match(/^(.+?)\s*(?:\|| - |: )\s*(.+)$/);
         if (!sepMatch) continue;
         const name = sepMatch[1].replace(/\*\*/g, "").trim();
         const addr = sepMatch[2].replace(/\*\*/g, "").trim();
@@ -358,29 +358,32 @@ Return ONLY a JSON array: [{"name":"Clinic or Hospital Rehab Center Name","addre
       }));
   };
 
-  // Single structured JSON call (high quota, fast <1.2s, conserves Gemini RPM budget)
-  try {
-    const r = await fetchTimeout(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${encodeURIComponent(key)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ text: jsonPrompt }] }],
-          generationConfig: { maxOutputTokens: 800, temperature: 0.1, responseMimeType: "application/json" }
-        })
-      },
-      4000
-    );
-    if (r.ok) {
-      const j = await r.json();
-      const raw = (((j.candidates || [])[0] || {}).content?.parts || []).map((p: any) => p.text || "").join("\n").trim();
-      const parsed = raw ? parseTextToPlaces(raw, "Verified Directory") : [];
-      if (parsed.length) return parsed;
-    }
-  } catch {}
+  // Primary structured JSON call on gemini-2.5-flash (reliable fast directory grounding)
+  for (const mdl of ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"]) {
+    try {
+      const r = await fetchTimeout(
+        `https://generativelanguage.googleapis.com/v1beta/models/${mdl}:generateContent?key=${encodeURIComponent(key)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: jsonPrompt }] }],
+            generationConfig: { maxOutputTokens: 800, temperature: 0.1, responseMimeType: "application/json" }
+          })
+        },
+        5000
+      );
+      if (r.ok) {
+        const j = await r.json();
+        const raw = (((j.candidates || [])[0] || {}).content?.parts || []).map((p: any) => p.text || "").join("\n").trim();
+        const parsed = raw ? parseTextToPlaces(raw, "Verified Directory") : [];
+        if (parsed.length) return parsed;
+      }
+      if (r.status === 401 || r.status === 403) break;
+    } catch {}
+  }
 
-  // Fallback with Google Search tool if lite returned empty
+  // Fallback with Google Search tool if JSON model returned empty
   try {
     const r = await fetchTimeout(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`,
@@ -393,7 +396,7 @@ Return ONLY a JSON array: [{"name":"Clinic or Hospital Rehab Center Name","addre
           generationConfig: { maxOutputTokens: 900, temperature: 0.1 }
         })
       },
-      4500
+      6000
     );
     if (r.ok) {
       const j = await r.json();

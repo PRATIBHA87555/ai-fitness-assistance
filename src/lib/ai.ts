@@ -1,7 +1,7 @@
 const DEFAULT_GEMINI_MODELS = [
-  "gemini-2.5-flash-lite",
   "gemini-2.5-flash",
   "gemini-2.0-flash",
+  "gemini-2.5-flash-lite",
   "gemini-2.0-flash-lite"
 ];
 
@@ -64,7 +64,7 @@ export async function callChatLLM({
             headers: { "content-type": "application/json" },
             body: JSON.stringify(body)
           },
-          4200
+          5500
         );
         if (r.ok) {
           const j = await r.json();
@@ -200,7 +200,7 @@ export async function callVisionJSON({
               }
             })
           },
-          4500
+          6500
         );
         if (r.ok) {
           const j = await r.json();
