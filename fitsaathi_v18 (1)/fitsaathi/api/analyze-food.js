@@ -37,7 +37,7 @@ async function callGeminiVision({ prompt, imageBase64, mimeType }) {
       }
       const ej = await r.json().catch(() => ({}));
       lastErr = ej?.error?.message || `HTTP ${r.status}`;
-      if (r.status !== 404 && r.status !== 400) break;
+      if (r.status === 401 || r.status === 403) break;
     } catch (e) {
       lastErr = e?.message || "Network error";
     }

@@ -111,7 +111,7 @@ async function callLLM({ systemPrompt, messages, maxTokens = 450 }) {
         }
         const ej = await r.json().catch(() => ({}));
         lastError = ej?.error?.message || `Gemini HTTP ${r.status}`;
-        if (r.status !== 404 && r.status !== 400) break;
+        if (r.status === 401 || r.status === 403) break;
       }
     } catch (e) {
       lastError = e?.message || "Gemini unreachable";
