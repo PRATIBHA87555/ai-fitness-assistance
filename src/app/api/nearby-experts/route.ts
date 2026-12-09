@@ -316,21 +316,29 @@ Output each place on its own line in this exact format:
 ITEM: <Exact Business/Clinic Name> | <Area or Street, City>
 Only list real places you found. Do not add intro text or explanations.`;
 
-  const mdls = ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"];
-  for (const mdl of mdls) {
+  const mdls = [
+    { mdl: "gemini-2.5-flash", useSearch: true, ms: 7200 },
+    { mdl: "gemini-2.5-flash-lite", useSearch: false, ms: 3500 }
+  ];
+  for (const cfg of mdls) {
     try {
+      const reqBody: any = {
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        generationConfig: {
+          maxOutputTokens: 1000,
+          temperature: 0.1,
+          ...(cfg.mdl === "gemini-2.5-flash" ? { thinkingConfig: { thinkingBudget: 0 } } : {})
+        }
+      };
+      if (cfg.useSearch) reqBody.tools = [{ google_search: {} }];
       const r = await fetchTimeout(
-        `https://generativelanguage.googleapis.com/v1beta/models/${mdl}:generateContent?key=${encodeURIComponent(key)}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${cfg.mdl}:generateContent?key=${encodeURIComponent(key)}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ role: "user", parts: [{ text: prompt }] }],
-            tools: [{ google_search: {} }],
-            generationConfig: { maxOutputTokens: 1200, temperature: 0.1 }
-          })
+          body: JSON.stringify(reqBody)
         },
-        4500
+        cfg.ms
       );
       if (!r.ok) continue;
       const j = await r.json();
@@ -385,22 +393,29 @@ Only list real places you found. Do not add intro text or explanations.`;
 }
 
 async function queryFreePlaces(lat: number, lng: number, category: string, city: string) {
-  const [nomItems, ovItems, grounded] = await Promise.all([
+  const [nomItems, ovItems] = await Promise.all([
     queryNominatimCategory(lat, lng, category),
-    runOverpass(lat, lng, category, 8000),
-    category === "physio" || category === "trainer" || category === "all"
-      ? queryGeminiGoogleSearch(city, lat, lng, category)
-      : Promise.resolve([])
+    runOverpass(lat, lng, category, 8000)
   ]);
 
   const merged = new Map<string, any>();
-  for (const item of [...ovItems, ...nomItems, ...grounded]) {
+  for (const item of [...ovItems, ...nomItems]) {
     const key = item.name.toLowerCase().replace(/[^a-z0-9]/g, "");
     if (!merged.has(key)) merged.set(key, item);
   }
 
-  const list = [...merged.values()];
+  let list = [...merged.values()];
   list.sort((a, b) => (a.distanceKm ?? 99) - (b.distanceKm ?? 99));
+
+  if (list.length < 3) {
+    const grounded = await queryGeminiGoogleSearch(city, lat, lng, category);
+    for (const g of grounded) {
+      const key = g.name.toLowerCase().replace(/[^a-z0-9]/g, "");
+      if (!merged.has(key)) merged.set(key, g);
+    }
+    list = [...merged.values()];
+  }
+
   return list.slice(0, 12);
 }
 
