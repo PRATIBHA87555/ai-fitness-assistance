@@ -129,7 +129,8 @@
             <div>
               <label class="fs-scan-lbl">3. Capture Food Photo or Describe Plate</label>
               <div class="fs-cam-actions">
-                <label class="btn fs-cam-btn">
+                <button type="button" class="btn fs-cam-btn" id="fsOpenLiveCam">🎥 Live Camera</button>
+                <label class="btn ghost fs-cam-btn">
                   📸 Take Photo
                   <input type="file" id="fsFoodCamInput" accept="image/*" capture="environment" hidden>
                 </label>
@@ -137,6 +138,13 @@
                   🖼️ Upload Gallery
                   <input type="file" id="fsFoodFileInput" accept="image/*" hidden>
                 </label>
+              </div>
+              <div id="fsLiveCamWrap" class="fs-webcam-box" hidden>
+                <video id="fsLiveCamVideo" playsinline muted autoplay></video>
+                <div class="fs-webcam-btns">
+                  <button type="button" class="btn" id="fsSnapLiveCam">📸 Capture &amp; Analyze</button>
+                  <button type="button" class="btn ghost" id="fsStopLiveCam">Close Camera</button>
+                </div>
               </div>
               <div id="fsPhotoPreviewWrap" class="fs-photo-preview" hidden>
                 <img id="fsPhotoPreview" alt="Selected meal">
@@ -256,6 +264,41 @@
       currentImgData = "";
       previewImg.src = "";
       previewWrap.hidden = true;
+    };
+
+    let liveStream = null;
+    const liveWrap = mount.querySelector("#fsLiveCamWrap");
+    const liveVid = mount.querySelector("#fsLiveCamVideo");
+    const stopCam = () => {
+      if (liveStream) { liveStream.getTracks().forEach(t => t.stop()); liveStream = null; }
+      liveWrap.hidden = true;
+    };
+    mount.querySelector("#fsOpenLiveCam").onclick = async () => {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        if (window.FSToast) FSToast.show("Use 'Take Photo' or 'Upload Gallery' on this device.", "📸", "warn");
+        return;
+      }
+      try {
+        liveStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+        liveVid.srcObject = liveStream;
+        liveWrap.hidden = false;
+      } catch {
+        if (window.FSToast) FSToast.show("Camera permission denied. Allow camera or upload a photo.", "⚠️", "warn");
+      }
+    };
+    mount.querySelector("#fsStopLiveCam").onclick = stopCam;
+    mount.querySelector("#fsSnapLiveCam").onclick = () => {
+      if (!liveVid.videoWidth) return;
+      const scale = Math.min(1, 800 / liveVid.videoWidth);
+      const c = document.createElement("canvas");
+      c.width = Math.round(liveVid.videoWidth * scale);
+      c.height = Math.round(liveVid.videoHeight * scale);
+      c.getContext("2d").drawImage(liveVid, 0, 0, c.width, c.height);
+      currentImgData = c.toDataURL("image/jpeg", 0.78);
+      previewImg.src = currentImgData;
+      previewWrap.hidden = false;
+      stopCam();
+      runAnalysis();
     };
 
     mount.querySelectorAll(".fs-slot-chips .chip").forEach(c => {

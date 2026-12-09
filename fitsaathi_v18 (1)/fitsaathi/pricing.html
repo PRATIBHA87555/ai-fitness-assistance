@@ -83,10 +83,20 @@
       </div>
     </div>
 
-    <div class="card" style="margin-top:28px;text-align:center" id="proStatusBox"></div>
+    <div class="card" style="margin-top:28px" id="couponBox">
+      <h3 style="margin-bottom:6px">🎟️ Have a Promo or Testing Coupon?</h3>
+      <p class="lead" style="font-size:0.9rem;margin-bottom:12px">Apply a 100% free pass (e.g. <code>FITFREE</code>) or discount coupon to unlock FitSaathi Pro immediately.</p>
+      <form id="pageCouponForm" class="fs-coupon-row">
+        <input type="text" id="pageCouponInp" class="search" placeholder="Enter coupon code (e.g. FITFREE)" autocomplete="off">
+        <button type="submit" class="btn">Apply Coupon</button>
+      </form>
+      <p class="err" id="pageCouponMsg" style="margin-top:6px;font-size:0.88rem;min-height:1.2em"></p>
+    </div>
+
+    <div class="card" style="margin-top:20px;text-align:center" id="proStatusBox"></div>
   </section>
 
-  <footer>FitSaathi gives fitness guidance, not medical advice. Payments secured by Razorpay.</footer>
+  <footer>FitSaathi gives fitness guidance, not medical advice. Payments secured by Razorpay. · <a href="admin.html">Admin Panel</a></footer>
 </div>
 
 <script src="js/toast.js"></script>
@@ -112,6 +122,18 @@
       } else {
         box.innerHTML = `<strong>Current Plan: Free Starter</strong><p class="lead" style="font-size:0.9rem;margin:6px auto 0">Remaining today: ${FSPro.aiRemaining()} AI chats · ${FSPro.camRemaining()} camera posture sessions.</p>`;
       }
+    };
+    document.getElementById("pageCouponForm").onsubmit = async e => {
+      e.preventDefault();
+      const msg = document.getElementById("pageCouponMsg");
+      const code = document.getElementById("pageCouponInp").value.trim();
+      msg.style.color = "";
+      msg.textContent = "Validating coupon...";
+      const res = await FSPro.redeemCoupon(code);
+      if (!res.ok) { msg.textContent = res.error; return; }
+      msg.style.color = "var(--good)";
+      msg.textContent = res.freeBypass ? `✓ Coupon ${code.toUpperCase()} redeemed! FitSaathi Pro is now active.` : `✓ ${res.discountPct}% discount applied! Click any plan above to checkout.`;
+      upd();
     };
     document.querySelectorAll(".fs-page-buy").forEach(b => {
       b.onclick = () => window.FSPro && FSPro.startCheckout(b.dataset.plan, upd);

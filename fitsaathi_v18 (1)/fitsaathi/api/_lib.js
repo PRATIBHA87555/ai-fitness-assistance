@@ -179,6 +179,22 @@ async function callLLM({ systemPrompt, messages, maxTokens = 450 }) {
   return { ok: false, error: String(lastError).slice(0, 160) };
 }
 
+async function isAdminUser(user) {
+  if (!user || !user.id) return false;
+  const adminEmails = (process.env.ADMIN_EMAILS || "")
+    .split(",")
+    .map(s => s.trim().toLowerCase())
+    .filter(Boolean);
+  if (user.email && adminEmails.includes(String(user.email).toLowerCase())) {
+    return true;
+  }
+  const prof = await supabaseAdmin(`profiles?id=eq.${encodeURIComponent(user.id)}&select=is_admin`);
+  if (Array.isArray(prof.data) && prof.data[0]?.is_admin === true) {
+    return true;
+  }
+  return false;
+}
+
 module.exports = {
   PLANS,
   sendJson,
@@ -188,5 +204,6 @@ module.exports = {
   getSupabaseUser,
   supabaseAdmin,
   timingSafeEqualHex,
-  callLLM
+  callLLM,
+  isAdminUser
 };

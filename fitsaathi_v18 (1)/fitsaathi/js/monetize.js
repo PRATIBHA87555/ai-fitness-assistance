@@ -109,6 +109,44 @@
     dlg.onclick = e => { if (e.target === dlg) dlg.close(); };
   }
 
+  let activeCoupon = null;
+
+  async function redeemCoupon(rawCode) {
+    const code = String(rawCode || "").trim().toUpperCase();
+    if (!code) return { ok: false, error: "Enter a coupon code first." };
+    const token = window.FSSync && FSSync.getToken();
+    const headers = { "Content-Type": "application/json" };
+    if (token) headers.Authorization = "Bearer " + token;
+
+    try {
+      const r = await fetch("/api/redeem-coupon", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ code })
+      });
+      const j = await r.json();
+      if (!r.ok) return { ok: false, error: j.error || "Invalid coupon code." };
+
+      if (j.freeBypass) {
+        sv(PRO_KEY, { active: true, planId: j.planId || "pro_yearly", expiresAt: j.expiresAt, coupon: code });
+        const demoUser = ld("fs_demo_user", null);
+        if (demoUser) { demoUser.tier = "pro"; demoUser.pro_expires_at = j.expiresAt; sv("fs_demo_user", demoUser); }
+        if (window.FSSync) FSSync.refreshNav();
+        document.dispatchEvent(new CustomEvent("fs-pro-updated", { detail: { active: true } }));
+        if (window.FSToast) FSToast.show(`🎉 Coupon ${code} applied! Pro unlocked free for ${j.durationDays} days.`, "🎟️", "good", 4500);
+        const dlg = document.getElementById("fsProDlg");
+        if (dlg && dlg.open) dlg.close();
+        return { ok: true, freeBypass: true, data: j };
+      }
+
+      activeCoupon = { code, discountPct: j.discountPct };
+      if (window.FSToast) FSToast.show(`🎟️ ${j.discountPct}% discount applied!`, "✓", "good");
+      return { ok: true, freeBypass: false, discountPct: j.discountPct };
+    } catch {
+      return { ok: false, error: "Could not verify coupon. Check internet connection." };
+    }
+  }
+
   async function startCheckout(planId, onSuccess) {
     const user = window.FSSync && FSSync.getUser();
     const token = window.FSSync && FSSync.getToken();
@@ -120,7 +158,7 @@
       const r = await fetch("/api/create-order", {
         method: "POST",
         headers,
-        body: JSON.stringify({ planId, userId: user?.id || "guest" })
+        body: JSON.stringify({ planId, userId: user?.id || "guest", couponCode: activeCoupon?.code || "" })
       });
       if (r.ok) orderRes = await r.json();
     } catch {}
@@ -315,7 +353,12 @@
         </div>
       </div>
       ${previewAvailable ? `<button type="button" class="btn ghost" id="fsUseFreePreview" style="width:100%;margin-top:12px">🎁 Watch 1 Pro Exercise Free Today</button>` : ""}
-      <p style="text-align:center;font-size:0.76rem;color:var(--muted);margin-top:12px">
+      <form id="fsModalCouponForm" class="fs-coupon-row">
+        <input type="text" id="fsModalCouponInp" class="search" placeholder="Have a coupon code? (e.g. FITFREE)" autocomplete="off">
+        <button type="submit" class="btn ghost">Apply</button>
+      </form>
+      <p class="err" id="fsModalCouponMsg" style="font-size:0.84rem;min-height:1.2em;margin:4px 0 0"></p>
+      <p style="text-align:center;font-size:0.76rem;color:var(--muted);margin-top:10px">
         Secured by Razorpay · UPI, GPay, PhonePe, Cards &amp; Netbanking · Cancel anytime
       </p>
     `;
@@ -323,6 +366,23 @@
     body.querySelectorAll(".fs-buy-btn").forEach(btn => {
       btn.onclick = () => startCheckout(btn.dataset.plan);
     });
+
+    const cForm = document.getElementById("fsModalCouponForm");
+    if (cForm) {
+      cForm.onsubmit = async e => {
+        e.preventDefault();
+        const msgEl = document.getElementById("fsModalCouponMsg");
+        const code = document.getElementById("fsModalCouponInp").value.trim();
+        msgEl.style.color = "";
+        msgEl.textContent = "Checking coupon...";
+        const res = await redeemCoupon(code);
+        if (!res.ok) { msgEl.textContent = res.error; return; }
+        if (!res.freeBypass) {
+          msgEl.style.color = "var(--good)";
+          msgEl.textContent = `✓ ${res.discountPct}% off applied! Click any plan above to pay.`;
+        }
+      };
+    }
 
     if (previewAvailable) {
       document.getElementById("fsUseFreePreview").onclick = () => {
@@ -384,6 +444,7 @@
     canAccessExercise,
     openUpgrade,
     startCheckout,
+    redeemCoupon,
     AI_FREE_LIMIT,
     CAM_FREE_LIMIT
   };

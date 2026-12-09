@@ -23,6 +23,7 @@ create table if not exists public.profiles (
   notes text,
   tier text not null default 'free' check (tier in ('free', 'pro')),
   plan_id text not null default 'free',
+  is_admin boolean not null default false,
   pro_expires_at timestamptz,
   location_city text,
   location_lat numeric,
@@ -34,6 +35,7 @@ create table if not exists public.profiles (
 
 -- Safe migrations if profiles table already exists
 alter table public.profiles add column if not exists plan_id text not null default 'free';
+alter table public.profiles add column if not exists is_admin boolean not null default false;
 alter table public.profiles add column if not exists location_city text;
 alter table public.profiles add column if not exists location_lat numeric;
 alter table public.profiles add column if not exists location_lng numeric;
@@ -142,6 +144,35 @@ create table if not exists public.meal_logs (
   created_at timestamptz not null default now()
 );
 
+-- 10. Promo Coupons & Redemptions
+create table if not exists public.coupons (
+  code text primary key,
+  plan_id text not null default 'pro_yearly' check (plan_id in ('pro_monthly', 'pro_yearly')),
+  discount_pct int not null default 100 check (discount_pct between 1 and 100),
+  duration_days int not null default 30,
+  max_uses int not null default 100,
+  used_count int not null default 0,
+  is_active boolean not null default true,
+  note text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.coupon_redemptions (
+  id uuid primary key default gen_random_uuid(),
+  code text not null references public.coupons(code) on delete cascade,
+  user_id uuid references auth.users(id) on delete set null,
+  user_email text,
+  created_at timestamptz not null default now(),
+  unique (code, user_id)
+);
+
+-- Seed starter testing coupons (safe idempotent insert)
+insert into public.coupons (code, plan_id, discount_pct, duration_days, max_uses, note) values
+  ('FITFREE', 'pro_yearly', 100, 30, 500, '100% free 30-day Pro trial for testing'),
+  ('TEAMTEST', 'pro_yearly', 100, 90, 100, '90-day internal team & admin QA pass'),
+  ('PRO50', 'pro_monthly', 50, 30, 200, '50% launch discount on Pro Monthly')
+on conflict (code) do nothing;
+
 -- Enable Row-Level Security
 alter table public.profiles enable row level security;
 alter table public.workout_plans enable row level security;
@@ -152,6 +183,8 @@ alter table public.experts enable row level security;
 alter table public.expert_bookings enable row level security;
 alter table public.nearby_searches enable row level security;
 alter table public.meal_logs enable row level security;
+alter table public.coupons enable row level security;
+alter table public.coupon_redemptions enable row level security;
 
 -- Policies: Users can read/write only their own rows (drop if re-running)
 drop policy if exists "Users manage own profile" on public.profiles;

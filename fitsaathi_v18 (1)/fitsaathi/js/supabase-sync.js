@@ -301,6 +301,7 @@
         </div>
         <div class="fs-acct-actions">
           ${upgradeCta}
+          ${cloudProfile?.is_admin ? `<a class="btn ghost" href="admin.html" style="width:100%;text-align:center">🛠️ Open Admin Panel</a>` : ""}
           <button type="button" class="btn ghost" id="fsSyncNowBtn" style="width:100%">↻ Sync Progress Now</button>
           <button type="button" class="btn ghost" id="fsSignOutBtn" style="width:100%;color:var(--bad)">Sign out</button>
         </div>
@@ -431,6 +432,7 @@
     getUser: () => currentUser,
     getToken: () => authToken,
     isPro,
+    isAdmin: () => Boolean(cloudProfile?.is_admin),
     getPlanId,
     syncAll,
     openAuth: openAuthModal,

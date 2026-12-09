@@ -2423,6 +2423,85 @@ html, body {
   }
 }
 
+/* --- Coupons, Webcam Box & Admin Panel Styles --- */
+.fs-coupon-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+
+.fs-coupon-row .search {
+  flex: 1;
+  min-width: 180px;
+  max-width: none;
+  text-transform: uppercase;
+}
+
+.fs-webcam-box {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--bg);
+  border: 1.5px solid var(--brand);
+  max-width: 440px;
+}
+
+.fs-webcam-box video {
+  width: 100%;
+  border-radius: 12px;
+  background: #000;
+  display: block;
+}
+
+.fs-webcam-btns {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+
+.fs-adm-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.fs-adm-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.fs-adm-form input,
+.fs-adm-form select {
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1.5px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.fs-adm-tabs .chip.active {
+  background: var(--brand);
+  color: var(--on-brand);
+  border-color: var(--brand);
+}
+
+.fs-sql-box {
+  background: var(--mint);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  font-size: 0.85rem;
+}
+
+
 
 
 

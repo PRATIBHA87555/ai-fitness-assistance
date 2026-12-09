@@ -66,7 +66,7 @@ async function open(name){
   try{await load();pose=pose||new Pose({locateFile:f=>CDN+f});pose.setOptions({modelComplexity:1,smoothLandmarks:true,minDetectionConfidence:.6,minTrackingConfidence:.6});pose.onResults(frame);
     stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:{ideal:1280},height:{ideal:720}},audio:false});
     const v=$("#cv");v.srcObject=stream;await v.play();on=true;say("Camera is on. Get ready.",1);
-    const loop=async()=>{if(!on)return;if(v.readyState>1)await pose.send({image:v});requestAnimationFrame(loop)};loop()}
+    const loop=async()=>{if(!on)return;if(v.readyState>1&&v.videoWidth>0){try{await pose.send({image:v})}catch(err){}}requestAnimationFrame(loop)};loop()}
   catch(e){tip(e.name=="NotAllowedError"?"Camera permission was denied. Allow it in your browser and try again.":(e.message||"Camera could not start. Use https or localhost."),"bad")}
 }
 function stop(){on=false;document.fullscreenElement&&document.exitFullscreen().catch(()=>{});stream&&stream.getTracks().forEach(t=>t.stop());stream=null;window.speechSynthesis&&speechSynthesis.cancel();finish()}
