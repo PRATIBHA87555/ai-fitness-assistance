@@ -57,7 +57,7 @@ export default function DemosPage() {
         </p>
       </section>
 
-      <div className="demos fs-reveal" id="demos" style={{ marginBottom: 48 }}>
+      <div className="demos grid4 fs-reveal" id="demos" style={{ marginBottom: 48 }}>
         {filtered.map(n => {
           const ytId = extractYoutubeId(YOUTUBE_LINKS[n]);
           const thumb = ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : undefined;

@@ -263,7 +263,7 @@ export default function HomePage() {
       </section>
 
       <section className="fs-reveal">
-        <div className="wrap two">
+        <div className="wrap fs-two-even">
           <div className="card">
             <span className="eyebrow" style={{ marginBottom: 8 }}>Analytics &amp; Habits</span>
             <h3>Progress Dashboard &amp; Water</h3>
