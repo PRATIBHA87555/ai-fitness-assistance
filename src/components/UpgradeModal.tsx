@@ -8,6 +8,7 @@ export default function UpgradeModal() {
     upgradeModal,
     closeUpgrade,
     planId,
+    appliedCoupon,
     startCheckout,
     redeemCoupon,
     sandboxOrder,
@@ -21,6 +22,10 @@ export default function UpgradeModal() {
   const [couponOk, setCouponOk] = useState(false);
 
   const open = upgradeModal.open || Boolean(sandboxOrder);
+  const pct = appliedCoupon ? appliedCoupon.discountPct : 0;
+  const calcPrice = (base: number) => (pct >= 100 ? 0 : pct > 0 ? Math.max(1, Math.round((base * (100 - pct)) / 100)) : base);
+  const monthlyFinal = calcPrice(149);
+  const yearlyFinal = calcPrice(999);
 
   useEffect(() => {
     const dlg = dlgRef.current;
@@ -119,7 +124,8 @@ export default function UpgradeModal() {
               <div className="fs-plan-opt-head">
                 <strong>Pro Monthly</strong>
                 <span className="fs-plan-price">
-                  ₹149<small>/mo</small>
+                  {pct > 0 && <s style={{ fontSize: "0.85rem", color: "var(--muted)", marginRight: 5 }}>₹149</s>}
+                  ₹{monthlyFinal}<small>/mo</small>
                 </span>
               </div>
               <ul>
@@ -127,14 +133,15 @@ export default function UpgradeModal() {
                 <li>Unlimited Camera Rep &amp; Posture AI</li>
                 <li>Full 27-Exercise Video Library</li>
               </ul>
-              <button
-                type="button"
-                className="btn ghost"
-                style={{ width: "100%" }}
-                onClick={() => startCheckout("pro_monthly")}
-              >
-                {planId === "pro_monthly" ? "Current Plan (Extend +1 mo)" : "Choose Monthly"}
-              </button>
+              {planId === "pro_yearly" ? (
+                <button type="button" className="btn ghost" style={{ width: "100%", opacity: 0.78 }} disabled>
+                  Included in Pro Annual
+                </button>
+              ) : (
+                <button type="button" className="btn ghost" style={{ width: "100%" }} onClick={() => startCheckout("pro_monthly")}>
+                  {planId === "pro_monthly" ? "Current Plan (Extend +1 mo)" : `Choose Monthly · ₹${monthlyFinal}`}
+                </button>
+              )}
             </div>
 
             <div className="fs-plan-opt best">
@@ -142,11 +149,12 @@ export default function UpgradeModal() {
               <div className="fs-plan-opt-head">
                 <strong>Pro Annual</strong>
                 <span className="fs-plan-price">
-                  ₹999<small>/yr</small>
+                  {pct > 0 && <s style={{ fontSize: "0.85rem", color: "var(--muted)", marginRight: 5 }}>₹999</s>}
+                  ₹{yearlyFinal}<small>/yr</small>
                 </span>
               </div>
               <ul>
-                <li>Everything in Monthly (₹83/mo)</li>
+                <li>Everything in Monthly (₹{Math.round(yearlyFinal / 12)}/mo)</li>
                 <li>Cloud Sync Across All Devices</li>
                 <li>20% Off Online Physio &amp; Doctors</li>
               </ul>
@@ -157,10 +165,10 @@ export default function UpgradeModal() {
                 onClick={() => startCheckout("pro_yearly")}
               >
                 {planId === "pro_monthly"
-                  ? "Upgrade to Annual · ₹999/yr"
+                  ? `Upgrade to Annual · ₹${yearlyFinal}/yr`
                   : planId === "pro_yearly"
                     ? "Current Plan (Extend +1 yr)"
-                    : "Unlock Annual with Razorpay"}
+                    : `Unlock Annual · ₹${yearlyFinal}`}
               </button>
             </div>
           </div>

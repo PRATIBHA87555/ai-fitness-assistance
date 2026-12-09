@@ -17,6 +17,7 @@ const NAV_LINKS = [
 
 const MOBILE_LINKS = [
   { href: "/", label: "Home" },
+  { href: "/profile", label: "My Profile & Saved Plan" },
   { href: "/plan", label: "Workout & Meal Plan" },
   { href: "/scanner", label: "AI Meal Photo Scanner" },
   { href: "/progress", label: "Progress & Hydration" },
@@ -29,7 +30,7 @@ const MOBILE_LINKS = [
 
 export default function Navbar() {
   const pathname = usePathname() || "/";
-  const { user, displayName, isPro, theme, toggleTheme, setAuthOpen } = useApp();
+  const { user, displayName, isPro, isAdmin, theme, toggleTheme, setAuthOpen } = useApp();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   return (
@@ -51,6 +52,12 @@ export default function Navbar() {
                 {item.label}
               </Link>
             ))}
+
+            {isAdmin && (
+              <Link href="/admin" className="h" aria-current={pathname === "/admin" ? "page" : undefined}>
+                Admin
+              </Link>
+            )}
 
             <button
               type="button"
@@ -108,6 +115,11 @@ export default function Navbar() {
               {item.label}
             </Link>
           ))}
+          {isAdmin && (
+            <Link href="/admin" onClick={() => setDrawerOpen(false)}>
+              Admin Control Center
+            </Link>
+          )}
         </div>
       )}
     </>

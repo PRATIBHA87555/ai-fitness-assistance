@@ -19,6 +19,7 @@ export default function Footer() {
           <Link href="/calculator">TDEE &amp; BMI Calculator</Link>
           <Link href="/demos">Exercise Videos</Link>
           <Link href="/experts">Nearby Specialists</Link>
+          <Link href="/profile">My Profile</Link>
           <Link href="/pricing">Pricing &amp; Pro</Link>
         </div>
         <div>

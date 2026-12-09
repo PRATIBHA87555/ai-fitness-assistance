@@ -107,7 +107,7 @@ export default function PlanPage() {
     const t = setInterval(() => {
       setRestSec(prev => {
         if (prev === null || prev <= 1) {
-          showToast("Rest complete — start your next set.", "✓", "good", 3000);
+          showToast("Rest complete: start your next set.", "✓", "good", 3000);
           return null;
         }
         return prev - 1;

@@ -4,6 +4,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { getBrowserSupabase } from "@/lib/supabase/client";
 import {
   BuiltPlan,
+  buildPlan,
   estimateExerciseKcal,
   FREE_EXERCISES,
   ProfileAnswers
@@ -26,6 +27,18 @@ export interface InitialRuntimeConfig {
   aiEnabled: boolean;
 }
 
+export interface InitialServerSession {
+  user: any;
+  cloudProfile: any;
+  serverPlan: any;
+}
+
+export interface AppliedCoupon {
+  code: string;
+  discountPct: number;
+  planId?: string;
+}
+
 export interface BookingEntry {
   expert: string;
   slot: string;
@@ -36,6 +49,7 @@ export interface BookingEntry {
 interface AppContextValue {
   config: InitialRuntimeConfig;
   googleEnabled: boolean;
+  authReady: boolean;
   user: any;
   cloudProfile: any;
   authToken: string;
@@ -49,6 +63,8 @@ interface AppContextValue {
   waterLogs: Record<string, number>;
   mealLogs: Record<string, Array<MealAnalysisResult & { mealSlot?: string }>>;
   bookings: BookingEntry[];
+  appliedCoupon: AppliedCoupon | null;
+  clearAppliedCoupon: () => void;
   theme: "light" | "dark";
   toggleTheme: () => void;
   toasts: ToastItem[];
@@ -84,7 +100,7 @@ interface AppContextValue {
   openCoachModal: (name: string | null) => void;
   aiOpen: boolean;
   setAiOpen: (v: boolean) => void;
-  syncAllToSupabase: () => Promise<boolean>;
+  syncAllToSupabase: (explicitUser?: any, explicitCfg?: InitialRuntimeConfig) => Promise<boolean>;
   signOut: () => Promise<void>;
   addBooking: (b: BookingEntry) => void;
   todayStr: string;
@@ -112,24 +128,52 @@ const sv = (k: string, val: unknown) => {
   } catch {}
 };
 
+function profileFromCloud(row: any): ProfileAnswers | null {
+  if (!row) return null;
+  return {
+    name: row.name || undefined,
+    age: row.age || undefined,
+    gender: row.gender || undefined,
+    height: row.height || undefined,
+    weight: row.weight || undefined,
+    goal: row.goal || undefined,
+    level: row.level || undefined,
+    days: row.days || undefined,
+    place: row.place || undefined,
+    activity: row.activity || undefined,
+    cond: Array.isArray(row.conditions) ? row.conditions : [],
+    diet: row.diet || undefined,
+    allergy: Array.isArray(row.allergy) ? row.allergy : [],
+    notes: row.notes || ""
+  };
+}
+
 export function AppProvider({
   children,
-  initialConfig
+  initialConfig,
+  initialSession
 }: {
   children: React.ReactNode;
   initialConfig: InitialRuntimeConfig;
+  initialSession?: InitialServerSession;
 }) {
   const [config, setConfig] = useState<InitialRuntimeConfig>(initialConfig);
   const [googleEnabled, setGoogleEnabled] = useState(true);
-  const [user, setUser] = useState<any>(null);
-  const [cloudProfile, setCloudProfile] = useState<any>(null);
+  const [authReady, setAuthReady] = useState(Boolean(initialSession?.user));
+  const [user, setUser] = useState<any>(() => initialSession?.user || null);
+  const [cloudProfile, setCloudProfile] = useState<any>(() => initialSession?.cloudProfile || null);
   const [authToken, setAuthToken] = useState("");
-  const [profile, setProfile] = useState<ProfileAnswers>({});
-  const [savedPlan, setSavedPlan] = useState<BuiltPlan | null>(null);
+  const [profile, setProfile] = useState<ProfileAnswers>(() => profileFromCloud(initialSession?.cloudProfile) || {});
+  const [savedPlan, setSavedPlan] = useState<BuiltPlan | null>(() => {
+    const p = profileFromCloud(initialSession?.cloudProfile);
+    if (p && p.name && p.height && p.weight) return buildPlan(p);
+    return null;
+  });
   const [dailyLogs, setDailyLogs] = useState<Record<string, any>>({});
   const [waterLogs, setWaterLogs] = useState<Record<string, number>>({});
   const [mealLogs, setMealLogs] = useState<Record<string, any[]>>({});
   const [proLocal, setProLocal] = useState<any>(null);
+  const [appliedCoupon, setAppliedCoupon] = useState<AppliedCoupon | null>(null);
   const [usage, setUsage] = useState<{ date: string; ai: number; cam: number; previewUsed: boolean }>({
     date: localToday(),
     ai: 0,
@@ -152,7 +196,7 @@ export function AppProvider({
   const [aiOpen, setAiOpen] = useState(false);
 
   const toastIdRef = useRef(1);
-  const activeCouponRef = useRef<{ code: string; discountPct: number } | null>(null);
+  const syncingRef = useRef(false);
 
   const showToast = useCallback((msg: string, icon = "✓", type: "good" | "warn" | "info" = "good", duration = 3200) => {
     const id = toastIdRef.current++;
@@ -162,14 +206,24 @@ export function AppProvider({
     }, duration);
   }, []);
 
-  // Load initial localStorage state + theme
+  // Hydrate instant client cache BEFORE Supabase async check finishes so UI never flashes unauthenticated state
   useEffect(() => {
-    setProfile(ld("fs", {}));
-    setSavedPlan(ld("fs_plan", null));
+    const snap = ld<any>("fs_auth_snap", null);
+    if (!initialSession?.user && snap?.user) {
+      setUser(snap.user);
+      if (snap.cloudProfile) setCloudProfile(snap.cloudProfile);
+    }
+
+    const localProf = ld<ProfileAnswers>("fs", {});
+    if (localProf && Object.keys(localProf).length > 0) setProfile(localProf);
+    const localPlan = ld<BuiltPlan | null>("fs_plan", null);
+    if (localPlan) setSavedPlan(localPlan);
+
     setDailyLogs(ld("fs_log", {}));
     setWaterLogs(ld("fs_water", {}));
     setMealLogs(ld("fs_meal_log", {}));
     setProLocal(ld("fs_pro", null));
+    setAppliedCoupon(ld("fs_coupon", null));
     setBookings(ld("fs_bookings", []));
 
     const d = localToday();
@@ -183,7 +237,7 @@ export function AppProvider({
       setTheme(t);
       document.documentElement.dataset.theme = t;
     } catch {}
-  }, []);
+  }, [initialSession?.user]);
 
   const toggleTheme = useCallback(() => {
     setTheme(prev => {
@@ -198,11 +252,13 @@ export function AppProvider({
 
   const syncAllToSupabase = useCallback(
     async (explicitUser?: any, explicitCfg?: InitialRuntimeConfig): Promise<boolean> => {
+      if (syncingRef.current) return true;
       const cfg = explicitCfg || config;
       const usr = explicitUser || user;
       const sb = getBrowserSupabase(cfg.supabaseUrl, cfg.supabaseAnonKey);
       if (!sb || !usr) return false;
 
+      syncingRef.current = true;
       try {
         const uid = usr.id;
         const localProf = ld<ProfileAnswers>("fs", {});
@@ -212,6 +268,8 @@ export function AppProvider({
 
         const { data: rows } = await sb.from("profiles").select("*").eq("id", uid).limit(1);
         const existing = rows?.[0];
+
+        let latestCloud = existing;
 
         if (!existing) {
           const insertRow = {
@@ -233,48 +291,47 @@ export function AppProvider({
             notes: localProf.notes || null
           };
           const { data: created } = await sb.from("profiles").upsert(insertRow).select().single();
-          setCloudProfile(created || insertRow);
-        } else {
-          setCloudProfile(existing);
-          if (!localProf.name && existing.name) {
-            const hydrated: ProfileAnswers = {
-              name: existing.name,
-              age: existing.age,
-              gender: existing.gender,
-              height: existing.height,
-              weight: existing.weight,
-              goal: existing.goal,
-              level: existing.level,
-              days: existing.days,
-              place: existing.place,
-              activity: existing.activity,
-              cond: existing.conditions || [],
-              diet: existing.diet,
-              allergy: existing.allergy || [],
-              notes: existing.notes || ""
-            };
+          latestCloud = created || insertRow;
+        } else if (!localProf.name && existing.name) {
+          const hydrated = profileFromCloud(existing);
+          if (hydrated) {
             sv("fs", hydrated);
             setProfile(hydrated);
-          } else if (localProf.name) {
-            await sb
-              .from("profiles")
-              .update({
-                name: localProf.name,
-                age: Number(localProf.age) || existing.age,
-                height: Number(localProf.height) || existing.height,
-                weight: Number(localProf.weight) || existing.weight,
-                goal: localProf.goal || existing.goal,
-                conditions: localProf.cond || existing.conditions,
-                diet: localProf.diet || existing.diet,
-                updated_at: new Date().toISOString()
-              })
-              .eq("id", uid);
           }
-          if (existing.tier === "pro") {
+        } else if (localProf.name) {
+          const { data: updated } = await sb
+            .from("profiles")
+            .update({
+              name: localProf.name,
+              age: Number(localProf.age) || existing.age,
+              gender: localProf.gender || existing.gender,
+              height: Number(localProf.height) || existing.height,
+              weight: Number(localProf.weight) || existing.weight,
+              goal: localProf.goal || existing.goal,
+              level: localProf.level || existing.level,
+              days: Number(localProf.days) || existing.days,
+              place: localProf.place || existing.place,
+              activity: localProf.activity || existing.activity,
+              conditions: localProf.cond || existing.conditions,
+              diet: localProf.diet || existing.diet,
+              allergy: localProf.allergy || existing.allergy,
+              notes: localProf.notes ?? existing.notes,
+              updated_at: new Date().toISOString()
+            })
+            .eq("id", uid)
+            .select()
+            .single();
+          if (updated) latestCloud = updated;
+        }
+
+        if (latestCloud) {
+          setCloudProfile(latestCloud);
+          sv("fs_auth_snap", { user: usr, cloudProfile: latestCloud });
+          if (latestCloud.tier === "pro") {
             const nextPro = {
               active: true,
-              planId: existing.plan_id || "pro_monthly",
-              expiresAt: existing.pro_expires_at,
+              planId: latestCloud.plan_id || "pro_monthly",
+              expiresAt: latestCloud.pro_expires_at,
               source: "supabase"
             };
             sv("fs_pro", nextPro);
@@ -282,7 +339,17 @@ export function AppProvider({
           }
         }
 
-        if (lPlan) {
+        // Hydrate workout plan from cloud if local is missing
+        if (!lPlan) {
+          const { data: wpRows } = await sb.from("workout_plans").select("*").eq("user_id", uid).limit(1);
+          const wp = wpRows?.[0];
+          const profObj = profileFromCloud(latestCloud) || localProf;
+          if (wp && profObj.height && profObj.weight) {
+            const rebuilt = buildPlan(profObj);
+            sv("fs_plan", rebuilt);
+            setSavedPlan(rebuilt);
+          }
+        } else {
           await sb.from("workout_plans").upsert({
             user_id: uid,
             kcal: lPlan.kcal,
@@ -323,15 +390,18 @@ export function AppProvider({
             { onConflict: "user_id,log_date" }
           );
         }
+
         return true;
       } catch {
         return false;
+      } finally {
+        syncingRef.current = false;
       }
     },
     [config, user]
   );
 
-  // Initialize Supabase session, OAuth error handling & real-time listener
+  // Initialize Supabase browser client once on mount
   useEffect(() => {
     let channel: any = null;
     let active = true;
@@ -351,11 +421,7 @@ export function AppProvider({
 
       const sb = getBrowserSupabase(activeCfg.supabaseUrl, activeCfg.supabaseAnonKey);
       if (!sb) {
-        const demo = ld<any>("fs_demo_user", null);
-        if (demo && demo.email && active) {
-          setUser(demo);
-          setCloudProfile(demo);
-        }
+        if (active) setAuthReady(true);
         return;
       }
 
@@ -390,6 +456,7 @@ export function AppProvider({
             payload => {
               if (payload.new && active) {
                 setCloudProfile(payload.new);
+                sv("fs_auth_snap", { user: data.session?.user, cloudProfile: payload.new });
                 if (payload.new.tier === "pro") {
                   const np = {
                     active: true,
@@ -404,16 +471,28 @@ export function AppProvider({
             }
           )
           .subscribe();
+      } else if (!initialSession?.user && active) {
+        // Clear stale auth snap only if confirmed signed out on client
+        try {
+          localStorage.removeItem("fs_auth_snap");
+        } catch {}
+        setUser(null);
       }
 
-      sb.auth.onAuthStateChange(async (_event, session) => {
+      if (active) setAuthReady(true);
+
+      sb.auth.onAuthStateChange(async (event, session) => {
         if (!active) return;
         setUser(session ? session.user : null);
         setAuthToken(session ? session.access_token : "");
-        if (session?.user) {
+        setAuthReady(true);
+        if (session?.user && (event === "SIGNED_IN" || event === "USER_UPDATED")) {
           await syncAllToSupabase(session.user, activeCfg);
-        } else {
+        } else if (!session) {
           setCloudProfile(null);
+          try {
+            localStorage.removeItem("fs_auth_snap");
+          } catch {}
         }
       });
     }
@@ -632,6 +711,11 @@ export function AppProvider({
     setUpgradeModal({ open: false, reason: "general", previewCb: null });
   }, []);
 
+  const clearAppliedCoupon = useCallback(() => {
+    setAppliedCoupon(null);
+    sv("fs_coupon", null);
+  }, []);
+
   const verifyAndUnlock = useCallback(
     async (payload: any, onSuccess?: (res: any) => void) => {
       const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -659,6 +743,12 @@ export function AppProvider({
         };
         sv("fs_pro", np);
         setProLocal(np);
+        clearAppliedCoupon();
+        if (cloudProfile) {
+          const updatedCloud = { ...cloudProfile, tier: "pro", plan_id: payload.planId, pro_expires_at: expiresAt };
+          setCloudProfile(updatedCloud);
+          sv("fs_auth_snap", { user, cloudProfile: updatedCloud });
+        }
         showToast("Welcome to FitSaathi Pro! All features unlocked.", "✦", "good", 4200);
       } else {
         showToast("Consultation payment confirmed.", "✓", "good", 3800);
@@ -668,7 +758,7 @@ export function AppProvider({
       closeUpgrade();
       if (typeof onSuccess === "function") onSuccess(verifiedData || { verified: true, expiresAt });
     },
-    [authToken, closeUpgrade, showToast]
+    [authToken, clearAppliedCoupon, closeUpgrade, cloudProfile, showToast, user]
   );
 
   const redeemCoupon = useCallback(
@@ -691,19 +781,29 @@ export function AppProvider({
           const np = { active: true, planId: j.planId || "pro_yearly", expiresAt: j.expiresAt, coupon: code };
           sv("fs_pro", np);
           setProLocal(np);
+          const cpObj = { code, discountPct: 100, planId: j.planId || "pro_yearly" };
+          setAppliedCoupon(cpObj);
+          sv("fs_coupon", cpObj);
+          if (cloudProfile) {
+            const updatedCloud = { ...cloudProfile, tier: "pro", plan_id: j.planId || "pro_yearly", pro_expires_at: j.expiresAt };
+            setCloudProfile(updatedCloud);
+            sv("fs_auth_snap", { user, cloudProfile: updatedCloud });
+          }
           showToast(`Coupon ${code} applied! Pro unlocked for ${j.durationDays} days.`, "✓", "good", 4500);
           closeUpgrade();
           return { ok: true, freeBypass: true, data: j };
         }
 
-        activeCouponRef.current = { code, discountPct: j.discountPct };
-        showToast(`${j.discountPct}% discount applied!`, "✓", "good");
+        const cpObj = { code, discountPct: j.discountPct, planId: j.planId };
+        setAppliedCoupon(cpObj);
+        sv("fs_coupon", cpObj);
+        showToast(`${j.discountPct}% discount applied to checkout prices.`, "✓", "good");
         return { ok: true, freeBypass: false, discountPct: j.discountPct };
       } catch {
         return { ok: false, error: "Could not verify coupon. Check internet connection." };
       }
     },
-    [authToken, closeUpgrade, showToast]
+    [authToken, closeUpgrade, cloudProfile, showToast, user]
   );
 
   const loadRazorpayScript = () =>
@@ -729,7 +829,7 @@ export function AppProvider({
           body: JSON.stringify({
             planId: pId,
             userId: user?.id || "guest",
-            couponCode: activeCouponRef.current?.code || ""
+            couponCode: appliedCoupon?.code || ""
           })
         });
         if (r.ok) orderRes = await r.json();
@@ -779,7 +879,7 @@ export function AppProvider({
 
       setSandboxOrder({ orderRes, onSuccess });
     },
-    [authToken, user, verifyAndUnlock, showToast]
+    [appliedCoupon, authToken, user, verifyAndUnlock, showToast]
   );
 
   const signOut = useCallback(async () => {
@@ -787,10 +887,13 @@ export function AppProvider({
     if (sb) await sb.auth.signOut();
     try {
       localStorage.removeItem("fs_demo_user");
+      localStorage.removeItem("fs_auth_snap");
+      localStorage.removeItem("fs_coupon");
     } catch {}
     setUser(null);
     setCloudProfile(null);
     setAuthToken("");
+    setAppliedCoupon(null);
     setAuthOpen(false);
     showToast("Signed out cleanly.", "✓", "good");
   }, [config.supabaseUrl, config.supabaseAnonKey, showToast]);
@@ -806,6 +909,7 @@ export function AppProvider({
   const value: AppContextValue = {
     config,
     googleEnabled,
+    authReady,
     user,
     cloudProfile,
     authToken,
@@ -819,6 +923,8 @@ export function AppProvider({
     waterLogs,
     mealLogs,
     bookings,
+    appliedCoupon,
+    clearAppliedCoupon,
     theme,
     toggleTheme,
     toasts,

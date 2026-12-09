@@ -19,7 +19,7 @@ export async function createServerSupabase() {
             cookieStore.set(name, value, options);
           });
         } catch {
-          // Called inside Server Component render where cookies are read-only
+          // Read-only in Server Components
         }
       }
     }
@@ -30,7 +30,6 @@ export async function getAuthenticatedUser(req?: NextRequest | Request) {
   const { url, anonKey } = getSupabaseConfig();
   if (!url || !anonKey) return null;
 
-  // 1. Check Bearer JWT header first (sent by authenticated API calls)
   if (req) {
     const auth = req.headers.get("authorization") || "";
     const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
@@ -45,7 +44,6 @@ export async function getAuthenticatedUser(req?: NextRequest | Request) {
     }
   }
 
-  // 2. Fallback to Supabase SSR session cookie
   try {
     const sb = await createServerSupabase();
     if (!sb) return null;
@@ -76,10 +74,59 @@ export async function supabaseAdmin(
       cache: "no-store"
     });
     let data: any = null;
-    try { data = await r.json(); } catch {}
+    try {
+      data = await r.json();
+    } catch {}
     return { ok: r.ok, status: r.status, data };
   } catch {
     return { ok: false, status: 502, data: null };
+  }
+}
+
+export async function supabaseAuthAdminDeleteUser(userId: string) {
+  const { url, serviceRoleKey } = getSupabaseConfig();
+  if (!url || !serviceRoleKey) return { ok: false, status: 0 };
+  try {
+    const r = await fetch(`${url}/auth/v1/admin/users/${encodeURIComponent(userId)}`, {
+      method: "DELETE",
+      headers: {
+        apikey: serviceRoleKey,
+        Authorization: `Bearer ${serviceRoleKey}`
+      },
+      cache: "no-store"
+    });
+    return { ok: r.ok, status: r.status };
+  } catch {
+    return { ok: false, status: 502 };
+  }
+}
+
+export async function getInitialServerSession() {
+  try {
+    const sb = await createServerSupabase();
+    if (!sb) return { user: null, cloudProfile: null, serverPlan: null };
+    const { data: userData } = await sb.auth.getUser();
+    const user = userData?.user || null;
+    if (!user?.id) return { user: null, cloudProfile: null, serverPlan: null };
+
+    const [profRes, planRes] = await Promise.all([
+      supabaseAdmin(`profiles?id=eq.${encodeURIComponent(user.id)}&limit=1`),
+      supabaseAdmin(`workout_plans?user_id=eq.${encodeURIComponent(user.id)}&limit=1`)
+    ]);
+    const cloudProfile = Array.isArray(profRes.data) && profRes.data[0] ? profRes.data[0] : null;
+    const serverPlan = Array.isArray(planRes.data) && planRes.data[0] ? planRes.data[0] : null;
+
+    return {
+      user: {
+        id: user.id,
+        email: user.email,
+        user_metadata: user.user_metadata
+      },
+      cloudProfile,
+      serverPlan
+    };
+  } catch {
+    return { user: null, cloudProfile: null, serverPlan: null };
   }
 }
 

@@ -102,7 +102,7 @@ export default function AuthModal() {
     setOkMsg("");
     if (!sb) return;
     if (!googleEnabled) {
-      setErr("Google OAuth is disabled in Supabase (Authentication → Providers → Google). Use Email/Password or Magic Link below.");
+      setErr("Google OAuth is disabled in Supabase (Authentication -> Providers -> Google). Use Email/Password or Magic Link below.");
       return;
     }
     setBusy(true);
@@ -156,10 +156,28 @@ export default function AuthModal() {
           </div>
 
           <div className="fs-acct-actions">
+            <Link
+              href="/profile"
+              className="btn"
+              style={{ width: "100%", textAlign: "center" }}
+              onClick={() => setAuthOpen(false)}
+            >
+              View My Profile &amp; Saved Plan
+            </Link>
+            {isAdmin && (
+              <Link
+                href="/admin"
+                className="btn ghost"
+                style={{ width: "100%", textAlign: "center" }}
+                onClick={() => setAuthOpen(false)}
+              >
+                Open Admin Control Center
+              </Link>
+            )}
             {!isPro && (
               <button
                 type="button"
-                className="btn"
+                className="btn ghost"
                 style={{ width: "100%" }}
                 onClick={() => {
                   setAuthOpen(false);
@@ -170,46 +188,17 @@ export default function AuthModal() {
               </button>
             )}
             {isPro && planId === "pro_monthly" && (
-              <>
-                <div className="note">Pro Monthly is active. Save 44% by switching to Annual.</div>
-                <button
-                  type="button"
-                  className="btn"
-                  style={{ width: "100%" }}
-                  onClick={() => {
-                    setAuthOpen(false);
-                    openUpgrade("account");
-                  }}
-                >
-                  Upgrade to Pro Annual (₹999/yr)
-                </button>
-              </>
-            )}
-            {isPro && planId === "pro_yearly" && (
-              <>
-                <div className="note">Pro Annual is active. Unlimited AI Coach, 27 demos &amp; Posture AI unlocked.</div>
-                <button
-                  type="button"
-                  className="btn ghost"
-                  style={{ width: "100%" }}
-                  onClick={() => {
-                    setAuthOpen(false);
-                    openUpgrade("account");
-                  }}
-                >
-                  Manage / Extend Plan
-                </button>
-              </>
-            )}
-            {isAdmin && (
-              <Link
-                href="/admin"
+              <button
+                type="button"
                 className="btn ghost"
-                style={{ width: "100%", textAlign: "center" }}
-                onClick={() => setAuthOpen(false)}
+                style={{ width: "100%" }}
+                onClick={() => {
+                  setAuthOpen(false);
+                  openUpgrade("account");
+                }}
               >
-                Open Admin Console
-              </Link>
+                Upgrade to Pro Annual (₹999/yr)
+              </button>
             )}
             <button
               type="button"

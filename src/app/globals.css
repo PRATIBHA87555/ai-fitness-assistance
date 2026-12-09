@@ -2963,3 +2963,92 @@ html, body {
   padding: 10px 12px !important;
   font-size: 0.85rem !important;
 }
+
+/* Upgraded AI Chatbox, Voice Note Chip & Speaker/Mic States */
+.aiP.fs-chat-modern {
+  border-radius: 18px !important;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.2) !important;
+}
+
+.aiH-actions .ai-ico-btn.is-active-spk {
+  background: color-mix(in srgb, var(--brand) 14%, var(--card)) !important;
+  color: var(--brand) !important;
+  border-color: color-mix(in srgb, var(--brand) 45%, var(--line)) !important;
+}
+
+.aiH-actions .ai-ico-btn.is-muted-spk {
+  color: var(--muted) !important;
+  opacity: 0.72;
+}
+
+.fs-voicenote-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  margin-bottom: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.fs-vn-play {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 0;
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--brand);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.ai-bubble-speak {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--line) !important;
+  background: var(--card) !important;
+  color: var(--ink) !important;
+  margin-top: 6px;
+  cursor: pointer;
+}
+
+.ai-bubble-speak.is-speaking {
+  background: var(--brand) !important;
+  color: #fff !important;
+  border-color: var(--brand) !important;
+}
+
+.fs-rec-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px 14px;
+  background: color-mix(in srgb, var(--bad) 8%, var(--card));
+  border-top: 1px solid var(--line);
+}
+
+.fs-rec-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--bad);
+}
+
+.fs-rec-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--bad);
+  animation: pulseMic 0.9s infinite alternate;
+}

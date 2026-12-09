@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAuthenticatedUser, isAdminUser, supabaseAdmin } from "@/lib/supabase/server";
+import {
+  getAuthenticatedUser,
+  isAdminUser,
+  supabaseAdmin,
+  supabaseAuthAdminDeleteUser
+} from "@/lib/supabase/server";
 
 export async function GET(req: NextRequest) {
   const user = await getAuthenticatedUser(req);
@@ -34,6 +39,7 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     adminEmail: user.email,
+    adminId: user.id,
     couponsTableReady: couponsR.ok,
     stats: {
       totalUsers: profiles.length,
@@ -102,27 +108,51 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ deleted: r.ok }, { status: r.ok ? 200 : 502 });
   }
 
-  if (action === "set_user_tier") {
+  if (action === "set_user_tier" || action === "update_user") {
     const targetId = String(b.user_id || "").trim();
     if (!targetId) return NextResponse.json({ error: "Missing user_id" }, { status: 400 });
-    const tier = b.tier === "pro" ? "pro" : "free";
-    const planId = tier === "pro" ? (b.plan_id === "pro_monthly" ? "pro_monthly" : "pro_yearly") : "free";
-    const days = Math.max(1, Math.round(Number(b.days || (planId === "pro_yearly" ? 365 : 30))));
-    const expiresAt = tier === "pro" ? new Date(Date.now() + days * 86400000).toISOString() : null;
 
     const patch: Record<string, unknown> = {
-      tier,
-      plan_id: planId,
-      pro_expires_at: expiresAt,
       updated_at: new Date().toISOString()
     };
-    if (typeof b.is_admin === "boolean") patch.is_admin = b.is_admin;
+
+    if (typeof b.name === "string" && b.name.trim()) {
+      patch.name = b.name.trim().slice(0, 80);
+    }
+    if (typeof b.goal === "string") {
+      patch.goal = b.goal.trim().slice(0, 60) || null;
+    }
+    if (b.tier === "pro" || b.tier === "free") {
+      const tier = b.tier === "pro" ? "pro" : "free";
+      const planId = tier === "pro" ? (b.plan_id === "pro_monthly" ? "pro_monthly" : "pro_yearly") : "free";
+      const days = Math.max(1, Math.round(Number(b.days || (planId === "pro_yearly" ? 365 : 30))));
+      patch.tier = tier;
+      patch.plan_id = planId;
+      patch.pro_expires_at = tier === "pro" ? new Date(Date.now() + days * 86400000).toISOString() : null;
+    }
+    if (typeof b.is_admin === "boolean") {
+      if (targetId === user.id && b.is_admin === false) {
+        return NextResponse.json({ error: "You cannot remove your own active admin role." }, { status: 400 });
+      }
+      patch.is_admin = b.is_admin;
+    }
 
     const r = await supabaseAdmin(`profiles?id=eq.${encodeURIComponent(targetId)}`, {
       method: "PATCH",
       body: patch
     });
     return NextResponse.json({ updated: r.ok }, { status: r.ok ? 200 : 502 });
+  }
+
+  if (action === "delete_user") {
+    const targetId = String(b.user_id || "").trim();
+    if (!targetId) return NextResponse.json({ error: "Missing user_id" }, { status: 400 });
+    if (targetId === user.id) {
+      return NextResponse.json({ error: "Cannot delete your own active admin account." }, { status: 400 });
+    }
+    const delAuth = await supabaseAuthAdminDeleteUser(targetId);
+    await supabaseAdmin(`profiles?id=eq.${encodeURIComponent(targetId)}`, { method: "DELETE" });
+    return NextResponse.json({ deleted: delAuth.ok || delAuth.status === 404 });
   }
 
   return NextResponse.json({ error: "Unknown admin action" }, { status: 400 });

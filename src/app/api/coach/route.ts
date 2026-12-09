@@ -67,11 +67,11 @@ export async function POST(req: NextRequest) {
         ? "\nLanguage mode: Reply in clear Indian English."
         : "\nLanguage mode: If the user writes or speaks in Devanagari Hindi, reply in Devanagari Hindi (हिंदी). If they write in Roman Hinglish, reply in natural conversational Hindi (Devanagari) or Hinglish.";
 
-  const sys = SYS + langRule + "\n\nUser data:\n" + JSON.stringify(b.profile || {}).slice(0, 3500);
+  const sys = SYS + " Never use em-dashes in your output." + langRule + "\n\nUser data:\n" + JSON.stringify(b.profile || {}).slice(0, 3500);
   const out = await callChatLLM({ systemPrompt: sys, messages: [...h, { role: "user", content: msg }], maxTokens: 500 });
 
   if (out.ok && out.text) {
-    return NextResponse.json({ reply: out.text, tier, provider: out.provider });
+    return NextResponse.json({ reply: out.text.replace(/—/g, ","), tier, provider: out.provider });
   }
 
   // Graceful bilingual coach response if all external LLM APIs hit a traffic spike

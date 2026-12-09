@@ -119,7 +119,7 @@ export function buildAlerts(
       advice:
         totals.protein_g >= 25
           ? `Solid ${totals.protein_g}g protein hit for muscle repair.`
-          : `Only ${totals.protein_g}g protein here — add whey, paneer, eggs, soya, or chicken to cross 25g+.`
+          : `Only ${totals.protein_g}g protein here: add whey, paneer, eggs, soya, or chicken to cross 25g+.`
     });
   }
 
@@ -214,7 +214,7 @@ export function estimateMealFromText(
       ? "Balanced & Goal-Friendly"
       : verdict === "caution"
         ? "Calorie / Glycemic Caution"
-        : "Moderate — Boost Protein";
+        : "Moderate: Boost Protein";
 
   const matchedEntry = DB.find(d => items.some(it => it.name === d.name && it.isJunk)) || DB.find(d => items.some(it => it.name === d.name));
 

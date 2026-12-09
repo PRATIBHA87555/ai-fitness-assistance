@@ -183,8 +183,13 @@ export default function ExpertsPage() {
                     setActiveCat(cat);
                     try {
                       const saved = JSON.parse(localStorage.getItem("fs_last_loc") || "null");
-                      if (saved?.lat && saved?.lng) searchNearby({ lat: saved.lat, lng: saved.lng, city: saved.city }, cat);
-                      else if (cityInput.trim()) searchNearby({ city: cityInput.trim() }, cat);
+                      if (saved?.lat && saved?.lng) {
+                        searchNearby({ lat: saved.lat, lng: saved.lng, city: saved.city }, cat);
+                      } else if (cityInput.trim()) {
+                        searchNearby({ city: cityInput.trim() }, cat);
+                      } else {
+                        handleUseGps();
+                      }
                     } catch {}
                   }}
                 >
@@ -215,6 +220,22 @@ export default function ExpertsPage() {
             )}
 
             <div className="expgrid" style={{ marginTop: 12 }}>
+              {!searching && currentCity && places.length === 0 && (
+                <div className="ex2" style={{ gridColumn: "1/-1" }}>
+                  <strong>Direct Google Maps Search for {activeCat === "all" ? "Specialists" : activeCat} near {currentCity}</strong>
+                  <small>Open live listings directly on Google Maps for verified clinics and reviews:</small>
+                  <div className="hbs">
+                    <a
+                      className="hb"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      href={`https://www.google.com/maps/search/${encodeURIComponent((activeCat === "all" ? "physiotherapist gym clinic" : activeCat === "physio" ? "physiotherapist" : activeCat) + " near " + currentCity)}`}
+                    >
+                      Open in Google Maps
+                    </a>
+                  </div>
+                </div>
+              )}
               {places.map((p, idx) => (
                 <div key={idx} className="ex2 fs-nearby-item">
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>

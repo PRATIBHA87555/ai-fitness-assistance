@@ -442,7 +442,7 @@ export default function ScannerPage() {
                   <div>
                     <small>{mealSlot.toUpperCase()} ANALYSIS</small>
                     <h4>
-                      {result.mealTitle} — {result.verdictTitle}
+                      {result.mealTitle} · {result.verdictTitle}
                     </h4>
                   </div>
                   <button
