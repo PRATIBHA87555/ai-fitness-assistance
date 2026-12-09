@@ -80,6 +80,105 @@ function timingSafeEqualHex(a, b) {
   return crypto.timingSafeEqual(Buffer.from(a, "utf8"), Buffer.from(b, "utf8"));
 }
 
+async function callLLM({ systemPrompt, messages, maxTokens = 450 }) {
+  const P = process.env;
+  const geminiKey = (P.GEMINI_API_KEY || "").trim();
+  const nvidiaKey = (P.NVIDIA_API_KEY || "").trim();
+  const baseUrl = (P.AI_BASE_URL || "").trim();
+  const aiKey = (P.AI_API_KEY || "").trim();
+  const anthropicKey = (P.ANTHROPIC_API_KEY || "").trim();
+
+  let lastError = "No AI key configured";
+
+  if (geminiKey) {
+    try {
+      const models = P.AI_MODEL ? [P.AI_MODEL.trim()] : ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"];
+      for (const mdl of models) {
+        const body = {
+          contents: messages.map(x => ({ role: x.role === "user" ? "user" : "model", parts: [{ text: x.content }] })),
+          generationConfig: { maxOutputTokens: maxTokens }
+        };
+        if (systemPrompt) body.systemInstruction = { parts: [{ text: systemPrompt }] };
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${mdl}:generateContent?key=${encodeURIComponent(geminiKey)}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body)
+        });
+        if (r.ok) {
+          const j = await r.json();
+          const text = (((j.candidates || [])[0] || {}).content || { parts: [] }).parts.map(p => p.text || "").join("\n").trim();
+          if (text) return { ok: true, text, provider: "gemini:" + mdl };
+        }
+        const ej = await r.json().catch(() => ({}));
+        lastError = ej?.error?.message || `Gemini HTTP ${r.status}`;
+        if (r.status !== 404 && r.status !== 400) break;
+      }
+    } catch (e) {
+      lastError = e?.message || "Gemini unreachable";
+    }
+  }
+
+  if (nvidiaKey) {
+    try {
+      const mdl = (P.NVIDIA_MODEL || "meta/llama-3.3-70b-instruct").trim();
+      const msgs = systemPrompt ? [{ role: "system", content: systemPrompt }, ...messages] : messages;
+      const r = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: "Bearer " + nvidiaKey },
+        body: JSON.stringify({ model: mdl, messages: msgs, max_tokens: maxTokens, temperature: 0.5 })
+      });
+      if (r.ok) {
+        const j = await r.json();
+        const text = String(((j.choices || [])[0] || { message: {} }).message.content || "").trim();
+        if (text) return { ok: true, text, provider: "nvidia:" + mdl };
+      }
+      const ej = await r.json().catch(() => ({}));
+      lastError = ej?.error?.message || ej?.detail || `NVIDIA HTTP ${r.status}`;
+    } catch (e) {
+      lastError = e?.message || "NVIDIA API unreachable";
+    }
+  }
+
+  if (baseUrl && aiKey) {
+    try {
+      const msgs = systemPrompt ? [{ role: "system", content: systemPrompt }, ...messages] : messages;
+      const r = await fetch(baseUrl.replace(/\/$/, "") + "/chat/completions", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: "Bearer " + aiKey },
+        body: JSON.stringify({ model: (P.AI_MODEL || "gpt-4o-mini").trim(), messages: msgs, max_tokens: maxTokens })
+      });
+      if (r.ok) {
+        const j = await r.json();
+        const text = String(((j.choices || [])[0] || { message: {} }).message.content || "").trim();
+        if (text) return { ok: true, text, provider: "openai-compat" };
+      }
+      lastError = `AI HTTP ${r.status}`;
+    } catch (e) {
+      lastError = e?.message || "AI service unreachable";
+    }
+  }
+
+  if (anthropicKey) {
+    try {
+      const r = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-api-key": anthropicKey, "anthropic-version": "2023-06-01" },
+        body: JSON.stringify({ model: (P.AI_MODEL || "claude-haiku-5-5").trim(), max_tokens: maxTokens, system: systemPrompt || "", messages })
+      });
+      if (r.ok) {
+        const j = await r.json();
+        const text = (j.content || []).filter(c => c.type === "text").map(c => c.text).join("\n").trim();
+        if (text) return { ok: true, text, provider: "anthropic" };
+      }
+      lastError = `Anthropic HTTP ${r.status}`;
+    } catch (e) {
+      lastError = e?.message || "Anthropic unreachable";
+    }
+  }
+
+  return { ok: false, error: String(lastError).slice(0, 160) };
+}
+
 module.exports = {
   PLANS,
   sendJson,
@@ -88,5 +187,6 @@ module.exports = {
   getSupabaseEnv,
   getSupabaseUser,
   supabaseAdmin,
-  timingSafeEqualHex
+  timingSafeEqualHex,
+  callLLM
 };

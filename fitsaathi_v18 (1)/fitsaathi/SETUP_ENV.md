@@ -15,8 +15,9 @@ Add these environment variables in **Vercel Dashboard → Project → Settings �
 - `RAZORPAY_WEBHOOK_SECRET` — Webhook secret for `/api/razorpay-webhook`
 
 ## 3. AI Coach Backend (Phase 4: Cloud LLM)
-Configure **one** of:
-- `GEMINI_API_KEY` (Free tier available via Google AI Studio) — optional `AI_MODEL` (default: `gemini-flash-latest`)
+Configure **one** (or multiple for automatic fallback) of:
+- `GEMINI_API_KEY` (Free tier available via Google AI Studio) — optional `AI_MODEL` (default: `gemini-2.5-flash`)
+- `NVIDIA_API_KEY` (NVIDIA NIM, e.g. Llama 3.3) — optional `NVIDIA_MODEL` (default: `meta/llama-3.3-70b-instruct`)
 - `AI_BASE_URL` + `AI_API_KEY` + `AI_MODEL` (Any OpenAI-compatible endpoint)
 - `ANTHROPIC_API_KEY`
 

@@ -100,11 +100,12 @@
               <b>${esc(p.name)}</b>
               ${p.distanceKm != null ? `<span class="tag">${p.distanceKm} km</span>` : ""}
             </div>
-            <small>${esc(p.category)}${p.rating ? " · " + esc(p.rating) : ""}</small>
-            <small>${esc(p.address)}</small>
+            <small>${esc(p.category)}${p.matchTag ? " · " + esc(p.matchTag) : ""}${p.rating ? " · " + esc(p.rating) : ""}</small>
+            <small>${esc(p.address)}${p.hours ? " · 🕒 " + esc(p.hours) : ""}</small>
             <div class="hbs">
               <a class="hb" target="_blank" rel="noopener" href="${esc(p.mapsUrl)}">🗺️ Directions</a>
               ${p.phone ? `<a class="hb" href="tel:${esc(p.phone)}">📞 Call</a>` : ""}
+              ${p.website ? `<a class="hb" target="_blank" rel="noopener" href="${esc(p.website)}">🌐 Website</a>` : ""}
             </div>
           </div>
         `).join("");
