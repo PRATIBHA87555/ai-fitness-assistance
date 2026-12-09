@@ -11,9 +11,19 @@ function haversineKm(lat1, lon1, lat2, lon2) {
   return +(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))).toFixed(1);
 }
 
+async function fetchTimeout(url, opts = {}, ms = 4500) {
+  const c = new AbortController();
+  const t = setTimeout(() => c.abort(), ms);
+  try {
+    return await fetch(url, { ...opts, signal: c.signal });
+  } finally {
+    clearTimeout(t);
+  }
+}
+
 async function geocodeCity(city) {
   const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(city)}`;
-  const r = await fetch(url, { headers: { "User-Agent": "FitSaathi-AI/2.0" } });
+  const r = await fetchTimeout(url, { headers: { "User-Agent": "FitSaathi-AI/2.0" } }, 4500);
   if (!r.ok) return null;
   const j = await r.json();
   if (!j || !j[0]) return null;
@@ -23,7 +33,7 @@ async function geocodeCity(city) {
 async function reverseGeocode(lat, lng) {
   try {
     const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`;
-    const r = await fetch(url, { headers: { "User-Agent": "FitSaathi-AI/2.0" } });
+    const r = await fetchTimeout(url, { headers: { "User-Agent": "FitSaathi-AI/2.0" } }, 3500);
     if (!r.ok) return "";
     const j = await r.json();
     const a = j.address || {};
@@ -83,7 +93,7 @@ async function queryNominatimCategory(lat, lng, category) {
     qs.map(async q => {
       try {
         const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&bounded=1&viewbox=${viewbox}&limit=12&q=${encodeURIComponent(q)}`;
-        const r = await fetch(url, { headers: { "User-Agent": "FitSaathi-AI/2.0" } });
+        const r = await fetchTimeout(url, { headers: { "User-Agent": "FitSaathi-AI/2.0" } }, 4500);
         return r.ok ? await r.json() : [];
       } catch {
         return [];
@@ -163,21 +173,26 @@ async function runOverpass(lat, lng, category, rMeters) {
     filters.push(`node["sport"~"fitness|yoga"](around:${rMeters},${lat},${lng});`);
   }
 
-  const query = `[out:json][timeout:8];(${filters.join("")});out center 25;`;
+  const query = `[out:json][timeout:5];(${filters.join("")});out center 20;`;
   const endpoints = [
     "https://overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter"
   ];
   let j = null;
-  for (const ep of endpoints) {
-    try {
-      const r = await fetch(ep, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "FitSaathi-AI/2.0" },
-        body: "data=" + encodeURIComponent(query)
-      });
-      if (r.ok) { j = await r.json(); break; }
-    } catch {}
+  try {
+    j = await Promise.any(
+      endpoints.map(async ep => {
+        const r = await fetchTimeout(ep, {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "FitSaathi-AI/2.0" },
+          body: "data=" + encodeURIComponent(query)
+        }, 4500);
+        if (!r.ok) throw new Error("Overpass status " + r.status);
+        return await r.json();
+      })
+    );
+  } catch {
+    j = null;
   }
   if (!j) return [];
 
@@ -250,8 +265,15 @@ async function queryFreePlaces(lat, lng, category) {
 async function getAiGuidance(city, category, conditions, places) {
   const names = places.slice(0, 5).map(p => `${p.name} (${p.category}, ${p.distanceKm} km)`).join("; ");
   const prompt = `User in ${city || "India"} is searching nearby "${category}". User conditions: ${(conditions || []).join(", ") || "none"}. Real nearby places found: ${names || "none"}. Give a concise 2-sentence practical recommendation on what to look for or ask on the first visit. Under 50 words.`;
-  const out = await callLLM({ messages: [{ role: "user", content: prompt }], maxTokens: 140 });
-  return out.ok ? out.text : "";
+  try {
+    const out = await Promise.race([
+      callLLM({ messages: [{ role: "user", content: prompt }], maxTokens: 140 }),
+      new Promise(res => setTimeout(() => res({ ok: false }), 3500))
+    ]);
+    return out.ok ? out.text : "";
+  } catch {
+    return "";
+  }
 }
 
 module.exports = async (req, res) => {
