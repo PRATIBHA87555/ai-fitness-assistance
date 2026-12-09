@@ -23,13 +23,19 @@ async function fetchTimeout(url: string, opts: RequestInit = {}, ms = 4800) {
   }
 }
 
+const cityGeoCache = new Map<string, { lat: number; lng: number; label: string }>();
+
 async function geocodeCity(city: string) {
+  const k = city.trim().toLowerCase();
+  if (cityGeoCache.has(k)) return cityGeoCache.get(k)!;
   const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(city)}`;
   const r = await fetchTimeout(url, { headers: { "User-Agent": "FitSaathi-AI/3.0" } }, 4500);
   if (!r.ok) return null;
   const j = await r.json();
   if (!j || !j[0]) return null;
-  return { lat: parseFloat(j[0].lat), lng: parseFloat(j[0].lon), label: j[0].display_name };
+  const out = { lat: parseFloat(j[0].lat), lng: parseFloat(j[0].lon), label: j[0].display_name };
+  cityGeoCache.set(k, out);
+  return out;
 }
 
 async function reverseGeocode(lat: number, lng: number) {
@@ -84,31 +90,25 @@ async function queryNominatimCategory(lat: number, lng: number, category: string
   const viewbox = `${(lng - delta).toFixed(4)},${(lat + delta).toFixed(4)},${(lng + delta).toFixed(4)},${(lat - delta).toFixed(4)}`;
   const shortCity = String(cityLabel || "").split(",")[0].trim();
 
-  const queriesByCat: Record<string, string[]> = {
-    physio: ["physiotherapy", "physiotherapist", shortCity ? `physiotherapy ${shortCity}` : "rehabilitation"].filter(Boolean),
-    gym: ["gym", "fitness", shortCity ? `gym ${shortCity}` : "fitness center"].filter(Boolean),
-    trainer: ["fitness center", "personal trainer", "yoga studio"],
-    doctor: ["orthopedic clinic", "medical clinic", "hospital"],
-    all: ["physiotherapy", "gym", "clinic"]
+  // Single clean Nominatim query per lookup to avoid Nominatim 1-req/s burst throttling
+  const qByCat: Record<string, string> = {
+    physio: shortCity ? `physiotherapy ${shortCity}` : "physiotherapy",
+    gym: shortCity ? `gym fitness ${shortCity}` : "gym",
+    trainer: shortCity ? `fitness yoga ${shortCity}` : "fitness center",
+    doctor: shortCity ? `clinic hospital ${shortCity}` : "clinic",
+    all: shortCity ? `physiotherapy gym ${shortCity}` : "clinic"
   };
-  const qs = queriesByCat[category] || queriesByCat.all;
+  const q = qByCat[category] || qByCat.all;
 
-  const results = await Promise.all(
-    qs.map(async q => {
-      try {
-        const useBounded = q.includes(shortCity) && shortCity ? "0" : "1";
-        const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&bounded=${useBounded}&viewbox=${viewbox}&limit=12&q=${encodeURIComponent(q)}`;
-        const r = await fetchTimeout(url, { headers: { "User-Agent": "FitSaathi-AI/3.0" } }, 4500);
-        return r.ok ? await r.json() : [];
-      } catch {
-        return [];
-      }
-    })
-  );
+  let list: any[] = [];
+  try {
+    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&bounded=${shortCity ? "0" : "1"}&viewbox=${viewbox}&limit=15&q=${encodeURIComponent(q)}`;
+    const r = await fetchTimeout(url, { headers: { "User-Agent": "FitSaathi-AI/3.0" } }, 4500);
+    if (r.ok) list = await r.json();
+  } catch {}
 
   const items: any[] = [];
-  for (const list of results) {
-    for (const p of list || []) {
+  for (const p of list || []) {
       const plat = parseFloat(p.lat);
       const plng = parseFloat(p.lon);
       const name = String(p.name || p.display_name?.split(",")[0] || "").trim();
@@ -166,7 +166,6 @@ async function queryNominatimCategory(lat: number, lng: number, category: string
         distanceKm: km,
         mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(name)}&center=${plat},${plng}`
       });
-    }
   }
   return items;
 }
@@ -277,46 +276,51 @@ async function queryGeminiGoogleSearch(city: string, lat: number, lng: number, c
 Return ONLY a valid JSON array of objects, no markdown wrapper, with keys:
 [{"name":"Exact clinic/studio name","category":"Physiotherapist|Gym & Fitness Center|Doctor / Clinic|Personal Trainer","address":"Area/locality, City"}]`;
 
-  try {
-    const r = await fetchTimeout(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ text: prompt }] }],
-          tools: [{ google_search: {} }],
-          generationConfig: { maxOutputTokens: 700, temperature: 0.1 }
-        })
-      },
-      7500
-    );
-    if (!r.ok) return [];
-    const j = await r.json();
-    const raw = (((j.candidates || [])[0] || {}).content?.parts || []).map((p: any) => p.text || "").join("").trim();
-    const cleaned = raw.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
-    const arrMatch = cleaned.match(/\[[\s\S]*\]/);
-    if (!arrMatch) return [];
-    const parsed = JSON.parse(arrMatch[0]);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter((x: any) => x && x.name)
-      .filter((x: any) => !(category === "gym" || category === "trainer") || !isHospitalOrClinicText(String(x.name)))
-      .slice(0, 8)
-      .map((x: any) => ({
-        name: String(x.name).trim(),
-        category: String(x.category || (category === "physio" ? "Physiotherapist" : category === "gym" ? "Gym & Fitness Center" : "Specialist")),
-        matchTag: category === "physio" ? "Injury & Joint Rehab" : "Verified Google Listing",
-        address: String(x.address || city || "Nearby area"),
-        phone: "",
-        hours: "",
-        website: "",
-        distanceKm: null,
-        mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(String(x.name) + " " + (x.address || city || ""))}`
-      }));
-  } catch {
-    return [];
+  const mdls = ["gemini-2.5-flash", "gemini-2.0-flash"];
+  for (const mdl of mdls) {
+    try {
+      const genCfg: any = { maxOutputTokens: 1200, temperature: 0.1 };
+      if (mdl.includes("2.5")) genCfg.thinkingConfig = { thinkingBudget: 0 };
+      const r = await fetchTimeout(
+        `https://generativelanguage.googleapis.com/v1beta/models/${mdl}:generateContent?key=${encodeURIComponent(key)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: prompt }] }],
+            tools: [{ google_search: {} }],
+            generationConfig: genCfg
+          })
+        },
+        7500
+      );
+      if (!r.ok) continue;
+      const j = await r.json();
+      const raw = (((j.candidates || [])[0] || {}).content?.parts || []).map((p: any) => p.text || "").join("").trim();
+      const cleaned = raw.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
+      const arrMatch = cleaned.match(/\[[\s\S]*\]/);
+      if (!arrMatch) continue;
+      const parsed = JSON.parse(arrMatch[0]);
+      if (!Array.isArray(parsed)) continue;
+      const mapped = parsed
+        .filter((x: any) => x && x.name)
+        .filter((x: any) => !(category === "gym" || category === "trainer") || !isHospitalOrClinicText(String(x.name)))
+        .slice(0, 8)
+        .map((x: any) => ({
+          name: String(x.name).trim(),
+          category: String(x.category || (category === "physio" ? "Physiotherapist" : category === "gym" ? "Gym & Fitness Center" : "Specialist")),
+          matchTag: category === "physio" ? "Injury & Joint Rehab" : "Verified Google Listing",
+          address: String(x.address || city || "Nearby area"),
+          phone: "",
+          hours: "",
+          website: "",
+          distanceKm: null,
+          mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(String(x.name) + " " + (x.address || city || ""))}`
+        }));
+      if (mapped.length) return mapped;
+    } catch {}
   }
+  return [];
 }
 
 async function queryFreePlaces(lat: number, lng: number, category: string, city: string) {
@@ -334,8 +338,7 @@ async function queryFreePlaces(lat: number, lng: number, category: string, city:
   let list = [...merged.values()];
   list.sort((a, b) => (a.distanceKm ?? 99) - (b.distanceKm ?? 99));
 
-  // If OpenStreetMap returns fewer than 2 matches (common in Indian suburbs/smaller cities), supplement via Google Search Grounding
-  if (list.length < 2) {
+  if (list.length < 4) {
     const grounded = await queryGeminiGoogleSearch(city, lat, lng, category);
     for (const g of grounded) {
       const key = g.name.toLowerCase().replace(/[^a-z0-9]/g, "");
