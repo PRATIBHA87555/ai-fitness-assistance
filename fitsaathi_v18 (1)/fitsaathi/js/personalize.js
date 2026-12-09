@@ -26,8 +26,8 @@
             </p>
           </div>
           <div class="fs-personal-actions">
-            <a class="btn" href="plan.html" style="padding:10px 20px;font-size:0.9rem">Go to Today's Plan ➔</a>
-            <button type="button" class="btn ghost fs-ai-trigger" style="padding:10px 18px;font-size:0.9rem">💬 Ask AI Coach</button>
+            <a class="btn" href="plan.html" style="padding:10px 20px;font-size:0.9rem">Today's Plan &rarr;</a>
+            <button type="button" class="btn ghost fs-ai-trigger" style="padding:10px 18px;font-size:0.9rem">Ask AI Coach</button>
           </div>
         </div>
       `;

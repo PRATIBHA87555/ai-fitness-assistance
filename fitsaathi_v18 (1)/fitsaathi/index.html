@@ -15,71 +15,52 @@
 <script src="js/theme.js"></script>
 </head>
 <body>
-<div class="wrap">
-<nav>
-  <a class="logo" href="#top">Fit<b>Saathi</b></a>
-  <div class="nav-r">
-    <div class="nav-drop">
-      <button type="button" class="nav-drop-btn" aria-haspopup="true" aria-expanded="false">
-        <span>Tools &amp; Guides</span>
-        <svg class="nav-drop-caret" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
-      </button>
-      <div class="nav-drop-menu" role="menu">
-        <a href="scanner.html" role="menuitem">📸 AI Food Photo Scanner</a>
-        <a href="calculator.html" role="menuitem">🔥 TDEE, Heart Rate &amp; Asian BMI</a>
-        <a href="#nutrition" role="menuitem">🥗 Indian Nutrition &amp; Swaps</a>
-        <a href="#health" role="menuitem">🩺 Health Guard &amp; Safety</a>
-        <a href="#start" role="menuitem">💧 Hydration &amp; Dashboard</a>
-        <a href="experts.html#nearbyMount" role="menuitem">📍 Nearby Doctors, Physios &amp; Gyms</a>
-        <a href="#features" role="menuitem">⚡ All Features</a>
-        <a href="pricing.html" role="menuitem">✦ FitSaathi Pro &amp; Pricing</a>
-      </div>
-    </div>
-    <a class="h" href="demos.html">Videos</a>
-    <a class="h" href="experts.html">Doctors</a>
-    <a class="btn" href="plan.html">Start free</a>
-  </div>
-</nav>
+<nav class="fs-topbar"><div class="wrap fs-nav-in"><a class="logo" href="index.html">Fit<b>Saathi</b></a><div class="nav-r"><a class="h" href="plan.html">Plan</a><a class="h" href="scanner.html">Food Scan</a><a class="h" href="progress.html">Progress</a><a class="h" href="demos.html">Videos</a><a class="h" href="experts.html">Specialists</a><a class="h" href="pricing.html">Pricing</a></div></div></nav>
 
+<div class="wrap">
 <div id="userWelcomeBanner" class="fs-welcome-banner" style="display:none"></div>
 
-<header class="hero" id="top">
+<header class="hero fs-reveal" id="top">
   <div>
     <span class="eyebrow">AI fitness coach for India</span>
     <h1>Train smart around your body, not against it.</h1>
     <p class="lead">FitSaathi builds your workout and meal plan from your goals, your medical history and your posture. Every exercise is checked for safety before it reaches you.</p>
     <div class="cta"><a class="btn" href="plan.html">Build my plan</a><a class="btn ghost" href="demos.html">Watch exercise videos</a></div>
-    <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap"><a href="scanner.html" class="chip" style="font-size:.82rem;min-height:36px;padding:6px 14px">📸 AI Food Photo Scanner</a><a href="calculator.html" class="chip" style="font-size:.82rem;min-height:36px;padding:6px 14px">🔥 TDEE &amp; BMI Calculator</a><a href="experts.html#nearbyMount" class="chip" style="font-size:.82rem;min-height:36px;padding:6px 14px">📍 Nearby Doctors &amp; Gyms</a></div>
+    <div class="fs-hero-links">
+      <a href="scanner.html" class="chip">AI Meal Scanner</a>
+      <a href="calculator.html" class="chip">TDEE &amp; Asian BMI</a>
+      <a href="nutrition.html" class="chip">Indian Nutrition</a>
+      <a href="experts.html#nearbyMount" class="chip">Nearby Specialists</a>
+    </div>
     <p class="trust">Indian meals, Hindi and English, works on any phone. Your health data stays private.</p>
   </div>
   <div class="heroPhoto" id="posture"><img src="assets/squat.jpg" alt="Group doing lunges in a gym"></div>
 </header>
 </div>
 
-<section class="photoBand" aria-label="Strength training"><div class="wrap"><div class="pb">
+<section class="photoBand fs-reveal" aria-label="Strength training"><div class="wrap"><div class="pb">
   <img src="assets/hero-lift.jpg" alt="Athlete lifting a barbell in a gym" loading="lazy" onerror="this.closest('.photoBand').remove()">
   <div class="pbTxt"><span class="eyebrow">Strength, done safely</span><h2>Lift smart. Stay injury-free.</h2><p>Form tips, safe swaps and a coach that watches your reps.</p><a class="btn" href="plan.html">Build my plan</a></div>
 </div></div></section>
 
-<section class="strip"><div class="wrap stats"><div><b>27</b><span>exercise video demos</span></div><div><b>6</b><span>camera posture checks</span></div><div><b>EN + Hinglish</b><span>AI coach in your language</span></div><div><b>Doctors</b><span>and trainers, online</span></div></div></section>
+<section class="strip fs-reveal"><div class="wrap stats"><div><b>27</b><span>exercise video demos</span></div><div><b>6</b><span>camera posture checks</span></div><div><b>EN + Hinglish</b><span>AI coach in your language</span></div><div><b>Doctors</b><span>and physios nearby</span></div></div></section>
 
-<section id="how"><div class="wrap"><span class="eyebrow">How it works</span><h2>Three steps to a safer start.</h2>
-<div class="grid3"><div class="card step"><i>1</i><h3>Tell us about you</h3><p>Your goal, body, health conditions and diet, in about two minutes.</p></div>
+<section id="how" class="fs-reveal"><div class="wrap"><span class="eyebrow">How it works</span><h2>Three steps to a safer start.</h2>
+<div class="grid3"><div class="card step"><i>1</i><h3>Tell us about you</h3><p>Your goal, body metrics, health conditions and diet preference in two minutes.</p></div>
 <div class="card step"><i>2</i><h3>Get your safe plan</h3><p>Workouts and Indian meals, with unsafe exercises swapped automatically.</p></div>
-<div class="card step"><i>3</i><h3>Train with a coach</h3><p>Use the camera posture coach, track progress and ask the AI assistant.</p></div></div></div></section>
+<div class="card step"><i>3</i><h3>Train with a coach</h3><p>Use the camera posture coach, scan meals and track progress daily.</p></div></div></div></section>
 
-<section id="features"><div class="wrap"><span class="eyebrow">Features</span><h2>Everything you need, in one place.</h2>
+<section id="features" class="fs-reveal"><div class="wrap"><span class="eyebrow">Platform</span><h2>Focused tools for training, nutrition &amp; recovery.</h2>
 <div class="grid3">
-<a class="card feat" href="scanner.html"><div class="ico">📸</div><h3>AI Meal Photo Scanner</h3><p>Snap your plate to get calories, protein, carbs &amp; diabetes/goal safety checks.</p></a>
-<a class="card feat" href="plan.html"><div class="ico">📋</div><h3>Personal plan</h3><p>Workout and meal plan with calorie and protein targets.</p></a>
-<a class="card feat" href="plan.html"><div class="ico">📷</div><h3>Camera posture coach</h3><p>Counts reps and corrects your form live, with voice tips.</p></a>
-<a class="card feat" href="calculator.html"><div class="ico">⚖️</div><h3>TDEE, BMI &amp; Heart Rate</h3><p>Calculate your daily macros, Heart Rate training zones and Asian BMI range.</p></a>
-<a class="card feat" href="experts.html"><div class="ico">🩺</div><h3>Doctors and trainers</h3><p>Online doctors and trainers matched to your health needs.</p></a>
-<a class="card feat" href="demos.html"><div class="ico">🎬</div><h3>Video library</h3><p>27 exercises with demos, cues and common mistakes.</p></a>
-<a class="card feat" href="plan.html"><div class="ico">💬</div><h3>AI assistant</h3><p>Ask in English or Hinglish. Type or speak.</p></a>
+<a class="card feat" href="scanner.html"><div class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></div><h3>AI Meal Photo Scanner</h3><p>Snap your plate to get calories, protein, carbs and condition-specific safety alerts.</p></a>
+<a class="card feat" href="plan.html"><div class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M9 16l2 2 4-4"/></svg></div><h3>Personalized Plan</h3><p>Adaptive weekly workouts and balanced meal targets built around your schedule.</p></a>
+<a class="card feat" href="progress.html"><div class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 14l4-4 4 4 6-6"/></svg></div><h3>Progress &amp; Hydration</h3><p>Track streaks, weekly completion ring, calories burned and daily water intake.</p></a>
+<a class="card feat" href="calculator.html"><div class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V10M18 20V4M6 20v-4"/></svg></div><h3>TDEE, BMI &amp; Heart Rate</h3><p>Calculate daily macro requirements, Heart Rate training zones and Asian BMI range.</p></a>
+<a class="card feat" href="nutrition.html"><div class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8h1a4 4 0 0 1 0 8h-1M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8zM6 1v3M10 1v3M14 1v3"/></svg></div><h3>Indian Nutrition Guide</h3><p>Search 15 protein-rich Indian staples and healthier everyday macro swaps.</p></a>
+<a class="card feat" href="experts.html"><div class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg></div><h3>Specialists &amp; Gyms</h3><p>Locate nearby doctors, physiotherapists, personal trainers and local studios.</p></a>
 </div></div></section>
 
-<section id="health"><div class="wrap two">
+<section id="health" class="fs-reveal"><div class="wrap two">
   <div>
     <span class="eyebrow">Health-safe plans</span>
     <h2>Your plan changes when your health does.</h2>
@@ -90,35 +71,29 @@
   <div class="card" id="plan" aria-live="polite"></div>
 </div></section>
 
-<section id="nutrition"><div class="wrap" id="foodMount"></div></section>
-
-<section id="videos"><div class="wrap"><div class="cta-band"><div><span class="eyebrow">Video library</span><h2>See every exercise done right.</h2><p class="lead">27 exercises with demo videos, form cues and common mistakes.</p></div><a class="btn" href="demos.html">Open video library</a></div></div></section>
-
-<section id="start"><div class="wrap">
-  <span class="eyebrow">Progress dashboard</span>
-  <h2>Your week, at a glance.</h2>
-  <p class="lead" style="margin-top:16px">One screen shows what to do today and how far you have come.</p>
-  <div class="dash" id="dashLive">
-    <div class="card" style="text-align:center">
-      <svg class="ring" viewBox="0 0 130 130" role="img" aria-label="72 percent of weekly goal"><circle cx="65" cy="65" r="54" stroke="var(--mint)"/><circle cx="65" cy="65" r="54" stroke="var(--brand)" stroke-dasharray="244 340" transform="rotate(-90 65 65)"/></svg>
-      <div class="big">72%</div><p class="lead" style="font-size:.95rem;margin:4px auto 0">of weekly goal</p>
-    </div>
-    <div class="card"><div class="big">12</div><p class="lead" style="font-size:.95rem">day streak</p><p style="margin-top:18px;font-weight:600">Posture score</p><div class="big" style="color:var(--good)">84</div><p class="lead" style="font-size:.9rem">up 6 from last week</p></div>
-    <div class="card"><h3>Workouts this week</h3><div class="bars" aria-hidden="true"><i style="height:60%" class="on"><span>M</span></i><i style="height:85%" class="on"><span>T</span></i><i style="height:40%"><span>W</span></i><i style="height:95%" class="on"><span>T</span></i><i style="height:70%" class="on"><span>F</span></i><i style="height:30%"><span>S</span></i><i style="height:20%"><span>S</span></i></div><div style="height:22px"></div></div>
+<section class="fs-reveal"><div class="wrap two">
+  <div class="card">
+    <span class="eyebrow" style="margin-bottom:8px">Analytics &amp; Habits</span>
+    <h3>Progress Dashboard &amp; Water</h3>
+    <p class="lead" style="font-size:0.94rem;margin:8px 0 18px">Monitor your 7-day completion ring, active workout streak, and hydration target in a dedicated workspace.</p>
+    <a class="btn" href="progress.html">Open Progress Dashboard</a>
   </div>
-  <div id="waterMount" style="margin-top:28px"></div>
-  <div id="habitHookMount"></div>
-  <div style="margin-top:36px"><a class="btn" href="plan.html">Build my plan</a></div>
+  <div class="card">
+    <span class="eyebrow" style="margin-bottom:8px">Nutrition Database</span>
+    <h3>Indian Protein &amp; Smart Swaps</h3>
+    <p class="lead" style="font-size:0.94rem;margin:8px 0 18px">Compare dal, paneer, soya, curd and everyday food swaps tailored to your daily protein target.</p>
+    <a class="btn ghost" href="nutrition.html">Browse Nutrition Guide</a>
+  </div>
 </div></section>
 
-<footer><div class="wrap fcols"><div><a class="logo" href="index.html">Fit<b>Saathi</b></a><p>AI fitness coach for India: safe plans, posture checks and expert guidance.</p></div><div><h4>Explore</h4><a href="plan.html">Build my plan</a><a href="demos.html">Video library</a><a href="experts.html">Doctors and trainers</a><a href="pricing.html">FitSaathi Pro pricing</a></div><div><h4>Safety</h4><p>FitSaathi gives fitness guidance, not medical advice. If you have a heart condition, are pregnant or recovering from surgery, talk to your doctor first. Posture feedback is approximate.</p></div></div></footer>
+<section id="videos" class="fs-reveal"><div class="wrap"><div class="cta-band"><div><span class="eyebrow">Video library</span><h2>See every exercise done right.</h2><p class="lead">27 exercises with demo videos, form cues and common mistakes.</p></div><a class="btn" href="demos.html">Open video library</a></div></div></section>
+
+<footer><div class="wrap fcols"><div><a class="logo" href="index.html">Fit<b>Saathi</b></a><p>Structured training, Indian nutrition, and safe recovery guidance.</p></div><div><h4>Platform</h4><a href="plan.html">Workout &amp; Meal Plan</a><a href="scanner.html">AI Meal Scanner</a><a href="progress.html">Progress &amp; Hydration</a><a href="nutrition.html">Indian Nutrition</a><a href="calculator.html">TDEE &amp; BMI Calculator</a><a href="demos.html">Exercise Videos</a><a href="experts.html">Nearby Specialists</a><a href="pricing.html">Pricing &amp; Pro</a></div><div><h4>Safety</h4><p>FitSaathi provides structured fitness guidance, not medical diagnosis. Consult a physician before starting if you have cardiovascular conditions, pregnancy, or recent surgery.</p></div></div></footer>
 
 <script src="js/toast.js"></script>
 <script src="js/supabase-sync.js"></script>
 <script src="js/monetize.js"></script>
 <script src="js/personalize.js"></script>
-<script src="js/hydration.js"></script>
-<script src="js/foodguide.js"></script>
 <script src="js/app.js"></script>
 <script src="js/tracker.js"></script>
 <script src="js/videos.js"></script>
@@ -129,11 +104,5 @@
 <script src="js/health.js"></script>
 <script src="js/localai.js"></script>
 <script src="js/assistant.js"></script>
-<script>
-  document.addEventListener("DOMContentLoaded", () => {
-    if (window.FSFoodGuide) FSFoodGuide.render("#foodMount");
-    if (window.FSHydration) FSHydration.renderCard("#waterMount");
-  });
-</script>
 </body>
 </html>

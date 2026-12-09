@@ -34,13 +34,13 @@ async function reverseGeocode(lat, lng) {
 }
 
 async function queryGooglePlaces(lat, lng, category) {
-  const key = process.env.GOOGLE_PLACES_API_KEY;
+  const key = (process.env.GOOGLE_PLACES_API_KEY || "").trim();
   if (!key) return null;
   const kwMap = {
     doctor: "doctor clinic hospital orthopedic cardiologist",
-    physio: "physiotherapist physical therapy clinic",
-    trainer: "personal trainer fitness studio",
-    gym: "gym fitness center",
+    physio: "physiotherapist physiotherapy physical therapy clinic",
+    trainer: "personal trainer fitness studio gym",
+    gym: "gym fitness center workout studio",
     all: "physiotherapist gym fitness trainer clinic"
   };
   const kw = kwMap[category] || kwMap.all;
@@ -54,7 +54,7 @@ async function queryGooglePlaces(lat, lng, category) {
     const plng = p.geometry?.location?.lng;
     return {
       name: p.name,
-      category: category === "all" ? (p.types?.includes("gym") ? "Gym / Trainer" : "Clinic / Specialist") : category,
+      category: category === "all" ? (p.types?.includes("gym") ? "Gym & Trainer" : "Clinic / Specialist") : category,
       address: p.vicinity || "",
       rating: p.rating ? `${p.rating} ★ (${p.user_ratings_total || 0})` : "",
       distanceKm: plat && plng ? haversineKm(lat, lng, plat, plng) : null,
@@ -63,23 +63,107 @@ async function queryGooglePlaces(lat, lng, category) {
   });
 }
 
+function isHospitalOrClinicText(str) {
+  return /\b(hospital|nursing home|medical centre|medical center|pharmacy|diagnostic|eye care|dental|clinic|dispensary)\b/i.test(str);
+}
+
+async function queryNominatimCategory(lat, lng, category) {
+  const delta = 0.14; // ~15km bounding box
+  const viewbox = `${(lng - delta).toFixed(4)},${(lat + delta).toFixed(4)},${(lng + delta).toFixed(4)},${(lat - delta).toFixed(4)}`;
+  const queriesByCat = {
+    physio: ["physiotherapy", "physiotherapist"],
+    gym: ["gym", "fitness"],
+    trainer: ["fitness center", "personal trainer", "yoga studio"],
+    doctor: ["orthopedic clinic", "medical clinic", "hospital"],
+    all: ["physiotherapy", "gym", "clinic"]
+  };
+  const qs = queriesByCat[category] || queriesByCat.all;
+
+  const results = await Promise.all(
+    qs.map(async q => {
+      try {
+        const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&bounded=1&viewbox=${viewbox}&limit=12&q=${encodeURIComponent(q)}`;
+        const r = await fetch(url, { headers: { "User-Agent": "FitSaathi-AI/2.0" } });
+        return r.ok ? await r.json() : [];
+      } catch {
+        return [];
+      }
+    })
+  );
+
+  const items = [];
+  for (const list of results) {
+    for (const p of (list || [])) {
+      const plat = parseFloat(p.lat);
+      const plng = parseFloat(p.lon);
+      const name = String(p.name || p.display_name?.split(",")[0] || "").trim();
+      const cls = String(p.category || "").toLowerCase();
+      const typ = String(p.type || "").toLowerCase();
+      const lower = (name + " " + p.display_name).toLowerCase();
+      if (!name || !Number.isFinite(plat) || !Number.isFinite(plng)) continue;
+      if (typ === "college" || typ === "school" || typ === "university" || cls === "landuse") continue;
+
+      let kind = "";
+      let matchTag = "";
+
+      if (category === "physio") {
+        if (!/physio|rehab|chiro|spine/i.test(lower) && typ !== "physiotherapist") continue;
+        kind = "Physiotherapist";
+        matchTag = "Injury & Joint Rehab";
+      } else if (category === "gym" || category === "trainer") {
+        if (cls === "amenity" && /hospital|clinic|doctors|pharmacy/.test(typ)) continue;
+        if (isHospitalOrClinicText(name) && !/gym|fitness|yoga|crossfit|pilates/i.test(name)) continue;
+        kind = /yoga/i.test(name) ? "Yoga & Mobility Studio" : (category === "trainer" ? "Personal Training & Studio" : "Gym & Fitness Center");
+        matchTag = "Strength & Conditioning";
+      } else if (category === "doctor") {
+        if (cls === "leisure" || /gym|fitness/.test(typ)) continue;
+        kind = typ === "hospital" ? "Hospital" : "Doctor / Clinic";
+        matchTag = /ortho|bone|joint/i.test(name) ? "Orthopedic Care" : "Medical Consultation";
+      } else {
+        if (/physio|rehab/i.test(lower) || typ === "physiotherapist") {
+          kind = "Physiotherapist";
+          matchTag = "Injury & Joint Rehab";
+        } else if (typ === "fitness_centre" || /gym|fitness|crossfit|yoga/i.test(name)) {
+          kind = "Gym & Trainer";
+          matchTag = "Strength & Conditioning";
+        } else {
+          kind = typ === "hospital" ? "Hospital" : "Doctor / Clinic";
+          matchTag = "Medical Consultation";
+        }
+      }
+
+      const shortAddr = (p.display_name || "").split(",").slice(1, 4).join(", ").trim() || "Nearby location";
+      items.push({
+        name,
+        category: kind,
+        matchTag,
+        address: shortAddr,
+        phone: "",
+        hours: "",
+        website: "",
+        distanceKm: haversineKm(lat, lng, plat, plng),
+        mapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(name)}&center=${plat},${plng}`
+      });
+    }
+  }
+  return items;
+}
+
 async function runOverpass(lat, lng, category, rMeters) {
   const filters = [];
   if (category === "all" || category === "doctor") {
     filters.push(`node["amenity"~"clinic|doctors|hospital"](around:${rMeters},${lat},${lng});`);
-    if (rMeters <= 7000) filters.push(`way["amenity"~"clinic|doctors|hospital"](around:${rMeters},${lat},${lng});`);
   }
   if (category === "all" || category === "physio") {
     filters.push(`node["healthcare"~"physiotherapist|rehabilitation"](around:${rMeters},${lat},${lng});`);
-    if (rMeters <= 7000) filters.push(`way["healthcare"~"physiotherapist|rehabilitation"](around:${rMeters},${lat},${lng});`);
   }
   if (category === "all" || category === "gym" || category === "trainer") {
-    filters.push(`node["leisure"~"fitness_centre|sports_centre"](around:${rMeters},${lat},${lng});`);
+    filters.push(`node["leisure"="fitness_centre"](around:${rMeters},${lat},${lng});`);
+    filters.push(`way["leisure"="fitness_centre"](around:${Math.min(rMeters, 7000)},${lat},${lng});`);
     filters.push(`node["sport"~"fitness|yoga"](around:${rMeters},${lat},${lng});`);
-    if (rMeters <= 7000) filters.push(`way["leisure"~"fitness_centre|sports_centre"](around:${rMeters},${lat},${lng});`);
   }
 
-  const query = `[out:json][timeout:10];(${filters.join("")});out center 30;`;
+  const query = `[out:json][timeout:8];(${filters.join("")});out center 25;`;
   const endpoints = [
     "https://overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter"
@@ -92,47 +176,43 @@ async function runOverpass(lat, lng, category, rMeters) {
         headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "FitSaathi-AI/2.0" },
         body: "data=" + encodeURIComponent(query)
       });
-      if (r.ok) {
-        j = await r.json();
-        break;
-      }
+      if (r.ok) { j = await r.json(); break; }
     } catch {}
   }
   if (!j) return [];
-  const seen = new Set();
+
   const items = [];
   for (const el of (j.elements || [])) {
     const t = el.tags || {};
     const name = t.name || t["name:en"];
-    if (!name || seen.has(name.toLowerCase())) continue;
-    seen.add(name.toLowerCase());
     const plat = el.lat || el.center?.lat;
     const plng = el.lon || el.center?.lon;
-    if (!plat || !plng) continue;
+    if (!name || !plat || !plng) continue;
 
-    let kind = "Healthcare / Clinic";
-    let matchTag = "General Checkup";
+    if ((category === "gym" || category === "trainer") && (t.amenity === "hospital" || t.amenity === "clinic" || t.amenity === "doctors" || isHospitalOrClinicText(name))) {
+      continue;
+    }
+    if (category === "physio" && t.healthcare !== "physiotherapist" && t.healthcare !== "rehabilitation" && !/physio|rehab/i.test(name)) {
+      continue;
+    }
+    if (category === "doctor" && (t.leisure === "fitness_centre" || /gym|fitness/i.test(name))) {
+      continue;
+    }
+
+    let kind = "Doctor / Clinic";
+    let matchTag = "Medical Consultation";
     if (t.healthcare === "physiotherapist" || t.healthcare === "rehabilitation" || /physio|rehab/i.test(name)) {
       kind = "Physiotherapist";
       matchTag = "Injury & Joint Rehab";
     } else if (t.sport === "yoga" || /yoga/i.test(name)) {
       kind = "Yoga & Mobility Studio";
       matchTag = "Flexibility & Posture";
-    } else if (t.leisure === "fitness_centre" || t.leisure === "sports_centre" || /gym|fitness|crossfit|cult/i.test(name)) {
-      kind = "Gym & Trainer";
-      matchTag = "Strength & Fat Loss";
-    } else if (/ortho|bone|joint|spine/i.test(name + " " + (t["healthcare:speciality"] || ""))) {
-      kind = "Orthopedic Clinic";
-      matchTag = "Knee, Back & Shoulder";
-    } else if (/cardio|heart/i.test(name + " " + (t["healthcare:speciality"] || ""))) {
-      kind = "Heart & Medical Clinic";
-      matchTag = "BP & Heart Clearance";
+    } else if (t.leisure === "fitness_centre" || /gym|fitness|crossfit|cult/i.test(name)) {
+      kind = "Gym & Fitness Center";
+      matchTag = "Strength & Conditioning";
     } else if (t.amenity === "hospital") {
       kind = "Hospital";
-      matchTag = "Full Diagnostics";
-    } else if (t.amenity === "clinic" || t.amenity === "doctors") {
-      kind = "Doctor / Clinic";
-      matchTag = "Medical Consultation";
+      matchTag = "Diagnostics & Care";
     }
 
     const addrParts = [t["addr:housenumber"], t["addr:street"], t["addr:suburb"], t["addr:city"]].filter(Boolean);
@@ -148,23 +228,29 @@ async function runOverpass(lat, lng, category, rMeters) {
       mapsUrl: `https://www.google.com/maps/search/?api=1&query=${plat},${plng}`
     });
   }
-  items.sort((a, b) => (a.distanceKm ?? 99) - (b.distanceKm ?? 99));
-  return items.slice(0, 12);
+  return items;
 }
 
-async function queryOverpass(lat, lng, category) {
-  let items = await runOverpass(lat, lng, category, 6500);
-  if (items.length < 4) {
-    const wider = await runOverpass(lat, lng, category, 12000);
-    if (wider.length > items.length) items = wider;
+async function queryFreePlaces(lat, lng, category) {
+  const [nomItems, ovItems] = await Promise.all([
+    queryNominatimCategory(lat, lng, category),
+    runOverpass(lat, lng, category, 8000)
+  ]);
+
+  const merged = new Map();
+  for (const item of [...ovItems, ...nomItems]) {
+    const key = item.name.toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (!merged.has(key)) merged.set(key, item);
   }
-  return items;
+  const list = [...merged.values()];
+  list.sort((a, b) => (a.distanceKm ?? 99) - (b.distanceKm ?? 99));
+  return list.slice(0, 12);
 }
 
 async function getAiGuidance(city, category, conditions, places) {
   const names = places.slice(0, 5).map(p => `${p.name} (${p.category}, ${p.distanceKm} km)`).join("; ");
-  const prompt = `User in ${city || "India"} is searching nearby "${category}". User conditions: ${(conditions || []).join(", ") || "none"}. Real nearby places found: ${names || "none"}. Give a concise 2-sentence practical recommendation in friendly Indian context on which specialist/gym type to pick and what to ask on the first visit. Under 55 words.`;
-  const out = await callLLM({ messages: [{ role: "user", content: prompt }], maxTokens: 160 });
+  const prompt = `User in ${city || "India"} is searching nearby "${category}". User conditions: ${(conditions || []).join(", ") || "none"}. Real nearby places found: ${names || "none"}. Give a concise 2-sentence practical recommendation on what to look for or ask on the first visit. Under 50 words.`;
+  const out = await callLLM({ messages: [{ role: "user", content: prompt }], maxTokens: 140 });
   return out.ok ? out.text : "";
 }
 
@@ -194,13 +280,12 @@ module.exports = async (req, res) => {
     let places = await queryGooglePlaces(lat, lng, category);
     let source = "Google Places";
     if (!places) {
-      places = await queryOverpass(lat, lng, category);
+      places = await queryFreePlaces(lat, lng, category);
       source = "OpenStreetMap Live";
     }
 
     const aiTip = await getAiGuidance(city, category, conditions, places);
 
-    // Save user location & search history to Supabase in real time
     const user = await getSupabaseUser(req);
     if (user && user.id) {
       await supabaseAdmin(`profiles?id=eq.${encodeURIComponent(user.id)}`, {
@@ -233,7 +318,7 @@ module.exports = async (req, res) => {
       aiTip,
       places
     });
-  } catch (e) {
+  } catch {
     return sendJson(res, 502, { error: "Could not fetch nearby places right now." });
   }
 };

@@ -91,10 +91,10 @@
             <span class="eyebrow" style="margin-bottom:6px">Admin Console · ${esc(state.adminEmail)}</span>
             <h2>FitSaathi Control Center</h2>
           </div>
-          <button type="button" class="btn ghost" id="admRefresh">↻ Refresh</button>
+          <button type="button" class="btn ghost" id="admRefresh">Refresh Data</button>
         </div>
 
-        ${!state.couponsTableReady ? `<div class="note stop" style="margin-top:14px">⚠️ <strong>coupons</strong> table not found yet in Supabase. Run the updated <code>supabase/schema.sql</code> in Supabase SQL Editor to create and manage coupons!</div>` : ""}
+        ${!state.couponsTableReady ? `<div class="note stop" style="margin-top:14px"><strong>coupons</strong> table not found yet in Supabase. Run the updated <code>supabase/schema.sql</code> in Supabase SQL Editor to create and manage coupons.</div>` : ""}
 
         <div class="stats" style="margin-top:18px">
           <div><b>${s.totalUsers || 0}</b><span>Total Users</span></div>
@@ -104,9 +104,9 @@
         </div>
 
         <div class="tabs fs-adm-tabs" style="margin-top:24px" role="tablist">
-          <button type="button" class="chip ${activeTab === "coupons" ? "active" : ""}" data-tab="coupons">🎟️ Coupons (${(state.coupons || []).length})</button>
-          <button type="button" class="chip ${activeTab === "users" ? "active" : ""}" data-tab="users">👥 Users (${(state.profiles || []).length})</button>
-          <button type="button" class="chip ${activeTab === "payments" ? "active" : ""}" data-tab="payments">💳 Payments &amp; Bookings</button>
+          <button type="button" class="chip ${activeTab === "coupons" ? "active" : ""}" data-tab="coupons">Coupons (${(state.coupons || []).length})</button>
+          <button type="button" class="chip ${activeTab === "users" ? "active" : ""}" data-tab="users">Users (${(state.profiles || []).length})</button>
+          <button type="button" class="chip ${activeTab === "payments" ? "active" : ""}" data-tab="payments">Payments &amp; Bookings</button>
         </div>
 
         <div id="admTabBody" style="margin-top:18px"></div>
@@ -123,18 +123,38 @@
         body.innerHTML = `
           <div class="card">
             <h3>Create or Update Coupon Code</h3>
-            <p class="lead" style="font-size:0.88rem;margin:4px 0 14px">Set <strong>100% discount</strong> to bypass Razorpay completely so testers/users unlock Pro for free.</p>
+            <p class="lead" style="font-size:0.88rem;margin:4px 0 16px">Configure promo codes for testing or campaigns. Set <strong>Discount</strong> to <code>100</code> (%) to bypass Razorpay checkout completely.</p>
             <form id="admCouponForm" class="fs-adm-form">
-              <input type="text" id="cpCode" placeholder="Code (e.g. FITFREE)" required style="text-transform:uppercase">
-              <input type="number" id="cpPct" placeholder="Discount %" min="1" max="100" value="100" required>
-              <select id="cpPlan">
-                <option value="pro_yearly">Pro Annual (₹999)</option>
-                <option value="pro_monthly">Pro Monthly (₹149)</option>
-              </select>
-              <input type="number" id="cpDays" placeholder="Valid Days" min="1" max="1095" value="30" required>
-              <input type="number" id="cpMax" placeholder="Max Uses" min="1" max="100000" value="100" required>
-              <input type="text" id="cpNote" placeholder="Note (e.g. Team QA pass)">
-              <button type="submit" class="btn">Save Coupon</button>
+              <div class="fs-form-grp">
+                <label for="cpCode">Coupon Code</label>
+                <input type="text" id="cpCode" placeholder="e.g. FITFREE" required style="text-transform:uppercase">
+              </div>
+              <div class="fs-form-grp">
+                <label for="cpPct">Discount (%)</label>
+                <input type="number" id="cpPct" min="1" max="100" value="100" required title="100 = 100% off (Free checkout bypass)">
+              </div>
+              <div class="fs-form-grp">
+                <label for="cpPlan">Target Plan</label>
+                <select id="cpPlan">
+                  <option value="pro_yearly">Pro Annual (₹999)</option>
+                  <option value="pro_monthly">Pro Monthly (₹149)</option>
+                </select>
+              </div>
+              <div class="fs-form-grp">
+                <label for="cpDays">Pro Access (Days)</label>
+                <input type="number" id="cpDays" min="1" max="1095" value="30" required title="Duration of Pro access granted after redemption">
+              </div>
+              <div class="fs-form-grp">
+                <label for="cpMax">Max Redemptions</label>
+                <input type="number" id="cpMax" min="1" max="100000" value="100" required title="Total users allowed to claim this coupon">
+              </div>
+              <div class="fs-form-grp fs-form-wide">
+                <label for="cpNote">Internal Note</label>
+                <input type="text" id="cpNote" placeholder="e.g. Internal QA pass">
+              </div>
+              <div class="fs-form-act">
+                <button type="submit" class="btn">Save Coupon</button>
+              </div>
             </form>
           </div>
 

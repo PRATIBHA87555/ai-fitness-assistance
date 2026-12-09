@@ -49,7 +49,7 @@ function updAiQuota(){
   const sub=document.querySelector(".ai-subtitle");
   if(!sub)return;
   if(!window.FSPro){sub.textContent="Coach & Health Guide";return}
-  sub.textContent=FSPro.isPro()?"Pro ✦ Unlimited Voice AI":`Free: ${FSPro.aiRemaining()}/${FSPro.AI_FREE_LIMIT} chats left today`;
+  sub.textContent=FSPro.isPro()?"Pro · Unlimited Voice AI":`Free: ${FSPro.aiRemaining()}/${FSPro.AI_FREE_LIMIT} chats left today`;
 }
 document.body.insertAdjacentHTML("beforeend",`<button id="aiB" class="aiB" aria-label="Open FitSaathi assistant" type="button">Ask AI</button><div id="aiP" class="aiP" hidden role="dialog" aria-label="FitSaathi assistant"><div class="aiH"><div class="aiH-title"><span class="ai-status-dot"></span><div><strong>FitSaathi AI</strong><span class="ai-subtitle">Coach &amp; Health Guide</span></div></div><div class="aiH-actions"><button id="aiSpeechTgl" type="button" class="ai-ico-btn" title="Toggle Voice Response Mode" aria-label="Voice Mode">🔊</button><button id="aiMax" type="button" class="ai-ico-btn" title="Toggle Fullscreen" aria-label="Toggle Fullscreen">⛶</button><button id="aiHb" type="button" class="ai-ico-btn" title="Online Doctors &amp; Trainers" aria-label="Doctors and Trainers">🩺</button><button id="aiLocal" type="button" class="ai-ico-btn" title="Free Browser AI (WebLLM)" aria-label="Free AI">⚡</button><button id="aiClr" type="button" class="ai-ico-btn" title="New chat" aria-label="New chat">↺</button><button id="aiX" type="button" class="ai-ico-btn close" aria-label="Close">×</button></div></div><div id="aiM" class="aiM" aria-live="polite"></div><div class="aiQ" id="aiQ"></div><form id="aiF"><input id="aiI" type="text" placeholder="Ask in English or Hinglish" autocomplete="off"><button type="button" id="aiMic" class="mic" aria-label="Speak your question">🎤</button><button class="btn" type="submit">Send</button></form></div>`);
 const $=s=>document.querySelector(s),M=$("#aiM");
@@ -114,15 +114,18 @@ async function speak(text){
   const btn=$("#aiSpeechTgl");
   if(btn)btn.classList.add("speaking");
 
-  // Play crisp neural-quality MP3 via /api/tts sequentially; fallback to browser TTS if offline
+  // Preload and play crisp neural-quality MP3 via /api/tts at natural speed (1.18x)
   const chunks=chunkText(clean);
+  const makeAudio=txt=>{const a=new Audio(`/api/tts?tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(txt.slice(0,200))}`);a.preload="auto";return a};
   try{
-    for(const chunk of chunks){
+    let nextAudio=chunks.length?makeAudio(chunks[0]):null;
+    for(let i=0;i<chunks.length;i++){
       if(runId!==ttsRunId)return;
+      const a=nextAudio||makeAudio(chunks[i]);
+      nextAudio=i+1<chunks.length?makeAudio(chunks[i+1]):null;
       await new Promise((resolve,reject)=>{
-        const a=new Audio(`/api/tts?tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(chunk.slice(0,200))}`);
         curAudio=a;
-        a.playbackRate=1.02;
+        a.playbackRate=1.18;
         a.onended=()=>resolve();
         a.onerror=()=>reject(new Error("tts_err"));
         const p=a.play();
@@ -155,7 +158,7 @@ const add=(t,c)=>{
   return d;
 };
 
-const langLabel=()=>voiceLang==="hi"?"🇮🇳 हिंदी":voiceLang==="en"?"🇬🇧 English":"🌐 Auto";
+const langLabel=()=>voiceLang==="hi"?"Language: हिंदी":voiceLang==="en"?"Language: English":"Language: Auto";
 $("#aiQ").innerHTML=`<button type="button" class="chip ai-lang-chip" id="aiLangTgl" title="Switch AI Voice Language">${langLabel()}</button>`+["Today's workout","My calories","Knee pain kya karu?","आज का वर्कआउट बताओ","Find online doctor"].map(q=>`<button type="button" class="chip">${q}</button>`).join("");
 const SYM=["I have chest pain","I feel breathless","I feel dizzy","My knee hurts a lot","I have back pain","I have swelling after exercise","My BP or sugar is high"];
 const addH=h=>{const d=document.createElement("div");d.className="aiMsg b hwrap";d.innerHTML=h;M.appendChild(d);M.scrollTop=M.scrollHeight;return d};
@@ -176,7 +179,7 @@ async function ask(q, fromMic=false){
   else if(/doctor|trainer|physio|video call|consult/i.test(cleanQ)){addH(FSHealth.card(FSHealth.profile(A,P&&P.ws&&P.ws.cat)||{lv:"consult",doc:/trainer/i.test(cleanQ)?["physio"]:["gp"]},hiRe.test(cleanQ)));return}
   if(window.FSPro&&!FSPro.recordAiUse()){
     updAiQuota();
-    addH(`<div class="hcard consult"><b>⚡ Daily free AI limit reached (3/3)</b><p>You're building great momentum! Upgrade to <strong>FitSaathi Pro</strong> for unlimited Hinglish &amp; English Voice AI coaching, all 27 demos, and full Posture AI.</p><div class="hbs"><button type="button" class="btn" id="aiProUnlockBtn" style="padding:8px 16px;font-size:0.85rem">Unlock Pro · ₹149/mo</button></div></div>`);
+    addH(`<div class="hcard consult"><b>Daily free AI limit reached (3/3)</b><p>Upgrade to <strong>FitSaathi Pro</strong> for unlimited Hinglish &amp; English Voice AI coaching, all 27 demos, and full Posture AI.</p><div class="hbs"><button type="button" class="btn" id="aiProUnlockBtn" style="padding:8px 16px;font-size:0.85rem">Unlock Pro · ₹149/mo</button></div></div>`);
     const ub=M.querySelector("#aiProUnlockBtn");if(ub)ub.onclick=()=>FSPro.openUpgrade("ai");
     return;
   }
@@ -186,9 +189,9 @@ async function ask(q, fromMic=false){
   const exFound=matchEx(cleanQ);
   let cardHtml="";
   if(exFound){
-    cardHtml+=`<div class="ai-media-card"><div class="ai-media-info"><strong>🎬 Exercise Video Tutorial</strong><span>${esc(exFound)}</span></div><div class="ai-media-actions"><button type="button" class="camb" data-open-vid="${esc(exFound)}">▶ Play Video</button><button type="button" class="camb" data-open-cam="${esc(exFound)}">📷 Form Check</button></div></div>`;
+    cardHtml+=`<div class="ai-media-card"><div class="ai-media-info"><strong>Exercise Video Tutorial</strong><span>${esc(exFound)}</span></div><div class="ai-media-actions"><button type="button" class="camb" data-open-vid="${esc(exFound)}">Play Video</button><button type="button" class="camb" data-open-cam="${esc(exFound)}">Form Check</button></div></div>`;
   }
-  cardHtml+=`<div class="ai-search-link"><a href="https://www.google.com/search?q=${encodeURIComponent(cleanQ+' fitness')}" target="_blank" rel="noopener">🔍 Search Google ➔</a><a href="https://www.youtube.com/results?search_query=${encodeURIComponent(cleanQ+' exercise form')}" target="_blank" rel="noopener" style="margin-left:6px">▶ Search YouTube ➔</a></div>`;
+  cardHtml+=`<div class="ai-search-link"><a href="https://www.google.com/search?q=${encodeURIComponent(cleanQ+' fitness')}" target="_blank" rel="noopener">Search Google &rarr;</a><a href="https://www.youtube.com/results?search_query=${encodeURIComponent(cleanQ+' exercise form')}" target="_blank" rel="noopener" style="margin-left:6px">Search YouTube &rarr;</a></div>`;
   botBubble.innerHTML=`<div class="aiMsg-body">${rich(r)}</div>${cardHtml}<button type="button" class="ai-bubble-speak" title="Listen / Read aloud" aria-label="Read aloud">🔊</button>`;
   M.scrollTop=M.scrollHeight;
   if(fromMic || autoVoice){

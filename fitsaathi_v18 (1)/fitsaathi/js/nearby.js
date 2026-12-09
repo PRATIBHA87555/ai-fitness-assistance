@@ -21,24 +21,24 @@
       <div class="card fs-nearby-card">
         <div class="fs-nearby-head">
           <div>
-            <span class="eyebrow" style="margin-bottom:6px">Live GPS + AI Local Finder</span>
-            <h3>Real Doctors, Physiotherapists &amp; Gyms Near You</h3>
-            <p class="lead" style="font-size:0.92rem;margin-top:4px">Detect your live location or enter your city/pincode to discover verified clinics, physios, and personal trainers nearby.</p>
+            <span class="eyebrow" style="margin-bottom:6px">Location &amp; Care Directory</span>
+            <h3>Doctors, Physiotherapists &amp; Gyms Near You</h3>
+            <p class="lead" style="font-size:0.92rem;margin-top:4px">Detect your live location or enter your city/pincode to locate verified clinics, physiotherapists, and training studios nearby.</p>
           </div>
-          <button type="button" class="btn" id="fsUseGpsBtn">📍 Use My Live Location</button>
+          <button type="button" class="btn" id="fsUseGpsBtn">Use Live Location</button>
         </div>
 
         <form id="fsCityForm" class="fs-nearby-bar">
-          <input type="text" id="fsCityInput" class="search" placeholder="Or type city / pincode (e.g. Pune, Indiranagar, 110001)" value="${esc(saved?.city || "")}">
+          <input type="text" id="fsCityInput" class="search" placeholder="Enter city or pincode (e.g. Bengaluru, Indiranagar, 110001)" value="${esc(saved?.city || "")}">
           <button type="submit" class="btn ghost">Find Nearby</button>
         </form>
 
         <div class="chips fs-nearby-cats" role="group" aria-label="Nearby Category">
           <button type="button" class="chip active" data-cat="all">All Nearby</button>
-          <button type="button" class="chip" data-cat="doctor">🩺 Doctors &amp; Clinics</button>
-          <button type="button" class="chip" data-cat="physio">🦴 Physiotherapists</button>
-          <button type="button" class="chip" data-cat="trainer">🏋️ Personal Trainers</button>
-          <button type="button" class="chip" data-cat="gym">💪 Gyms &amp; Studios</button>
+          <button type="button" class="chip" data-cat="doctor">Doctors &amp; Clinics</button>
+          <button type="button" class="chip" data-cat="physio">Physiotherapists</button>
+          <button type="button" class="chip" data-cat="trainer">Personal Trainers</button>
+          <button type="button" class="chip" data-cat="gym">Gyms &amp; Studios</button>
         </div>
 
         <div id="fsNearbyStatus" class="fs-nearby-status"></div>
@@ -53,7 +53,7 @@
     const cityInput = mount.querySelector("#fsCityInput");
 
     async function searchNearby(payload) {
-      statusEl.innerHTML = `<p class="lead" style="font-size:0.9rem">🔍 Searching real specialists &amp; gyms near you...</p>`;
+      statusEl.innerHTML = `<p class="lead" style="font-size:0.9rem">Searching verified specialists and studios nearby...</p>`;
       aiTipEl.innerHTML = "";
       resEl.innerHTML = "";
 
@@ -82,15 +82,15 @@
           document.dispatchEvent(new CustomEvent("fs-location-updated", { detail: { city: j.city, lat: j.lat, lng: j.lng } }));
         }
 
-        statusEl.innerHTML = `<p class="lead" style="font-size:0.88rem">📍 Showing <strong>${j.places.length}</strong> real places near <strong>${esc(j.city)}</strong> <span class="tag">${esc(j.source)}</span></p>`;
+        statusEl.innerHTML = `<p class="lead" style="font-size:0.88rem">Showing <strong>${j.places.length}</strong> results near <strong>${esc(j.city)}</strong> <span class="tag">${esc(j.source)}</span></p>`;
 
         if (j.aiTip) {
-          aiTipEl.innerHTML = `<div class="note" style="margin-top:10px"><strong>🤖 FitSaathi AI Local Advice:</strong> ${esc(j.aiTip)}</div>`;
+          aiTipEl.innerHTML = `<div class="note" style="margin-top:10px"><strong>Local Care Guidance:</strong> ${esc(j.aiTip)}</div>`;
         }
 
         if (!j.places.length) {
           const mapsQuery = activeCat === "all" ? "physiotherapist gym clinic" : activeCat;
-          resEl.innerHTML = `<div class="ex2" style="grid-column:1/-1"><strong>No OpenStreetMap tags found in immediate 6.5 km radius.</strong><small>Use Google Maps directly for live listings in ${esc(j.city)}:</small><div class="hbs"><a class="hb" target="_blank" rel="noopener" href="https://www.google.com/maps/search/${encodeURIComponent(mapsQuery + ' near ' + j.city)}">🗺️ Open in Google Maps</a></div></div>`;
+          resEl.innerHTML = `<div class="ex2" style="grid-column:1/-1"><strong>No OpenStreetMap tags matched in immediate radius.</strong><small>Search live directory listings in ${esc(j.city)}:</small><div class="hbs"><a class="hb" target="_blank" rel="noopener" href="https://www.google.com/maps/search/${encodeURIComponent(mapsQuery + ' near ' + j.city)}">Open in Google Maps</a></div></div>`;
           return;
         }
 
@@ -101,17 +101,17 @@
               ${p.distanceKm != null ? `<span class="tag">${p.distanceKm} km</span>` : ""}
             </div>
             <small>${esc(p.category)}${p.matchTag ? " · " + esc(p.matchTag) : ""}${p.rating ? " · " + esc(p.rating) : ""}</small>
-            <small>${esc(p.address)}${p.hours ? " · 🕒 " + esc(p.hours) : ""}</small>
+            <small>${esc(p.address)}${p.hours ? " · Hours: " + esc(p.hours) : ""}</small>
             <div class="hbs">
-              <a class="hb" target="_blank" rel="noopener" href="${esc(p.mapsUrl)}">🗺️ Directions</a>
-              ${p.phone ? `<a class="hb" href="tel:${esc(p.phone)}">📞 Call</a>` : ""}
-              ${p.website ? `<a class="hb" target="_blank" rel="noopener" href="${esc(p.website)}">🌐 Website</a>` : ""}
+              <a class="hb" target="_blank" rel="noopener" href="${esc(p.mapsUrl)}">Directions</a>
+              ${p.phone ? `<a class="hb" href="tel:${esc(p.phone)}">Call</a>` : ""}
+              ${p.website ? `<a class="hb" target="_blank" rel="noopener" href="${esc(p.website)}">Website</a>` : ""}
             </div>
           </div>
         `).join("");
       } catch {
         const q = (cityInput.value.trim() || "me");
-        statusEl.innerHTML = `<div class="note">Live search requires Vercel API. <a href="https://www.google.com/maps/search/${encodeURIComponent(activeCat + ' near ' + q)}" target="_blank" rel="noopener">Open Google Maps directly ➔</a></div>`;
+        statusEl.innerHTML = `<div class="note">Live directory search temporarily unavailable. <a href="https://www.google.com/maps/search/${encodeURIComponent(activeCat + ' near ' + q)}" target="_blank" rel="noopener">Open Google Maps directly &rarr;</a></div>`;
       }
     }
 
@@ -120,7 +120,7 @@
         statusEl.innerHTML = `<div class="note">GPS not supported in this browser. Type your city above.</div>`;
         return;
       }
-      statusEl.innerHTML = `<p class="lead" style="font-size:0.9rem">📡 Detecting your GPS coordinates...</p>`;
+      statusEl.innerHTML = `<p class="lead" style="font-size:0.9rem">Detecting your GPS coordinates...</p>`;
       navigator.geolocation.getCurrentPosition(
         pos => {
           cityInput.value = "";

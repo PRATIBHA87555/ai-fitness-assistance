@@ -1,8 +1,10 @@
-const CACHE_NAME = "fitsaathi-v2";
+const CACHE_NAME = "fitsaathi-v3";
 const ASSETS = [
   "/",
   "/index.html",
   "/plan.html",
+  "/progress.html",
+  "/nutrition.html",
   "/demos.html",
   "/experts.html",
   "/pricing.html",

@@ -11,6 +11,13 @@ addEventListener("DOMContentLoaded",()=>{const nav=document.querySelector("nav")
   b.onclick=()=>{const n=dark()?"light":"dark";r.dataset.theme=n;try{localStorage.setItem(k,n)}catch(e){}u()};
   box.append(b);
 
+  // Highlight active navigation link
+  const curFile=(location.pathname.split("/").pop()||"index.html").replace(/\.html$/,"")||"index";
+  box.querySelectorAll("a.h").forEach(a=>{
+    const href=(a.getAttribute("href")||"").replace(/^\//,"").replace(/\.html$/,"")||"index";
+    if(href===curFile)a.setAttribute("aria-current","page");
+  });
+
   // Mobile slide-down menu drawer (only displayed <= 860px)
   const mb=document.createElement("button");mb.className="fs-mob-btn";mb.type="button";
   mb.setAttribute("aria-label","Open navigation menu");mb.setAttribute("aria-expanded","false");
@@ -19,14 +26,15 @@ addEventListener("DOMContentLoaded",()=>{const nav=document.querySelector("nav")
 
   const drawer=document.createElement("div");drawer.id="fsMobDrawer";drawer.className="fs-mob-drawer";drawer.hidden=true;
   drawer.innerHTML=`
-    <a href="plan.html">📋 Build My Plan</a>
-    <a href="scanner.html">📸 AI Food Photo Scanner</a>
-    <a href="calculator.html">🔥 Body Calculator (TDEE, HR, BMI)</a>
-    <a href="index.html#nutrition">🥗 Indian Nutrition &amp; Swaps</a>
-    <a href="demos.html">🎬 Exercise Videos (27)</a>
-    <a href="experts.html">📍 Nearby Doctors, Physios &amp; Gyms</a>
-    <a href="index.html#start">📊 Progress &amp; Hydration</a>
-    <a href="pricing.html" class="fs-mob-pro">✦ FitSaathi Pro &amp; Pricing</a>
+    <a href="index.html">Home</a>
+    <a href="plan.html">Workout &amp; Meal Plan</a>
+    <a href="scanner.html">AI Meal Photo Scanner</a>
+    <a href="progress.html">Progress &amp; Hydration</a>
+    <a href="nutrition.html">Indian Nutrition Guide</a>
+    <a href="calculator.html">Body &amp; TDEE Calculator</a>
+    <a href="demos.html">Exercise Videos (27)</a>
+    <a href="experts.html">Nearby Specialists &amp; Gyms</a>
+    <a href="pricing.html" class="fs-mob-pro">FitSaathi Pro &amp; Pricing</a>
   `;
   nav.insertAdjacentElement("afterend",drawer);
   const toggleDrawer=force=>{
@@ -40,4 +48,17 @@ addEventListener("DOMContentLoaded",()=>{const nav=document.querySelector("nav")
   mb.onclick=e=>{e.stopPropagation();toggleDrawer()};
   drawer.onclick=e=>{if(e.target.tagName==="A")toggleDrawer(false)};
   document.addEventListener("click",e=>{if(!drawer.hidden&&!drawer.contains(e.target)&&!mb.contains(e.target))toggleDrawer(false)});
+
+  // Smooth scroll-reveal animations
+  const rev=[...document.querySelectorAll(".fs-reveal")];
+  if(rev.length){
+    const reduce=matchMedia("(prefers-reduced-motion:reduce)").matches||!("IntersectionObserver" in window);
+    if(reduce){rev.forEach(el=>el.classList.add("is-in"))}
+    else{
+      const io=new IntersectionObserver(entries=>{
+        entries.forEach(en=>{if(en.isIntersecting){en.target.classList.add("is-in");io.unobserve(en.target)}});
+      },{threshold:0.08,rootMargin:"0px 0px -32px 0px"});
+      rev.forEach((el,idx)=>{if(idx===0)el.classList.add("is-in");else io.observe(el)});
+    }
+  }
 })})();

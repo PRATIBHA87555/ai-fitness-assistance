@@ -31,7 +31,6 @@ function dash(){
   <div class="card"><h3>Calories burned this week</h3><div class="bars" aria-hidden="true">${"MTWTFSS".split("").map((l,i)=>`<i style="height:${Math.max(kc[i]?14:4,kc[i]/mx*100)}%"${kc[i]?' class="on"':""}><span${i==ti?' style="color:var(--brand);font-weight:700"':""}>${l}</span></i>`).join("")}</div><div style="height:22px"></div>${Object.keys(L).length?"":'<p class="lead" style="font-size:.9rem">Nothing logged yet. Open your plan and tap “Mark done”.</p>'}</div>`;
 }
 function tabs(){
-  const b=$("nav .nav-r");if(b&&!b.querySelector('a[href*="dashLive"]'))b.insertAdjacentHTML("afterbegin",'<a class="h" href="index.html#dashLive">Progress</a>');
 }
 window.FSTrack={kcal,has,toggle,sum,tot,logCam};
 addEventListener("DOMContentLoaded",()=>{dash();tabs()});
