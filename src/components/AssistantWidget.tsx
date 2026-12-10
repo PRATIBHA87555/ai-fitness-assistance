@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Camera, Maximize2, Mic, Minimize2, Pause, Phone, Play, RotateCcw, Send, Settings2, Sparkles, Square, Video, Volume2, VolumeX, X } from "lucide-react";
+import { Camera, Loader2, Maximize2, Mic, Minimize2, Pause, Phone, Play, RotateCcw, Send, Settings2, Sparkles, Square, Video, Volume2, VolumeX, X } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { TriageResult, TRIAGE_COPY, triageSymptom } from "@/lib/experts-data";
 import { EXERCISE_NAMES } from "@/lib/fitness-engine";
@@ -320,10 +320,10 @@ export default function AssistantWidget() {
 
     const tl: "hi" | "en" = voiceLang === "hi" ? "hi" : voiceLang === "en" ? "en" : hiRe.test(clean) ? "hi" : "en";
     const tryNeural = Date.now() > neuralDownUntil.current;
-    // A short first clip starts speaking in ~3 s; the rest is prepared while it plays.
+    // A short first clip starts speaking in ~2 s; the rest is prepared while it plays.
     let chunks = splitChunks(clean, tryNeural ? 400 : 190);
     if (tryNeural) {
-      const firstSplit = splitChunks(clean, 130);
+      const firstSplit = splitChunks(clean, 80);
       const first = firstSplit[0];
       const rest = clean.slice(clean.indexOf(first) + first.length).trim();
       chunks = [first, ...(rest ? splitChunks(rest, 400) : [])];
@@ -348,7 +348,7 @@ export default function AssistantWidget() {
     // If the first clip is slow, speak with the device voice instead of leaving the user waiting.
     let next: Promise<string[]> = Promise.race([
       load(chunks[0]),
-      new Promise<string[]>((_, rej) => setTimeout(() => rej(new Error("slow")), 7000))
+      new Promise<string[]>((_, rej) => setTimeout(() => rej(new Error("slow")), 4500))
     ]);
     next.catch(() => {});
     for (let i = 0; i < chunks.length; i++) {
@@ -489,7 +489,7 @@ export default function AssistantWidget() {
     histRef.current.push({ role: "user", content: cleanQ }, { role: "assistant", content: replyText });
     const exFound = matchExercise(cleanQ);
     setMessages(prev => prev.map(m => (m.id === botId ? { ...m, text: replyText, matchedExercise: exFound, query: cleanQ } : m)));
-    if (fromVoice || autoVoice) speak(replyText, botId);
+    if (fromVoice && autoVoice) speak(replyText, botId);
   }
 
   // Prompts sent from elsewhere in the app ("Ask coach about this meal").
@@ -795,7 +795,7 @@ export default function AssistantWidget() {
             <div className="panel-sunk" style={{ margin: "10px 12px 0", display: "grid", gap: 10, borderRadius: 16, padding: 12 }}>
               <div className="spread">
                 <span className="small" style={{ fontWeight: 600 }}>
-                  Read replies aloud
+                  Speak replies to mic questions
                 </span>
                 <button
                   type="button"
@@ -951,7 +951,7 @@ export default function AssistantWidget() {
                       ) : (
                         <button
                           type="button"
-                          className="icon-btn"
+                          className={speaking ? "txt" : "icon-btn"}
                           aria-label={speaking && voiceLoading ? "Preparing voice, tap to cancel" : speaking ? "Stop reading" : "Read aloud"}
                           title={speaking ? "Stop" : "Listen"}
                           onClick={() => {
@@ -959,7 +959,13 @@ export default function AssistantWidget() {
                             speaking ? stopSpeech() : speak(m.text!, m.id);
                           }}
                         >
-                          {speaking && voiceLoading ? <span className="spin" aria-hidden="true" style={{ width: 14, height: 14 }} /> : speaking ? <Square size={14} /> : <Volume2 size={15} />}
+                          {speaking ? (
+                            <>
+                              {voiceLoading ? <Loader2 size={13} className="spin" aria-hidden="true" /> : <Square size={11} fill="currentColor" aria-hidden="true" />} Stop
+                            </>
+                          ) : (
+                            <Volume2 size={15} aria-hidden="true" />
+                          )}
                         </button>
                       )}
                       {m.matchedExercise && (
