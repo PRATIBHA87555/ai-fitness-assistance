@@ -54,11 +54,31 @@ const MODES: Record<string, any> = {
   knee: { n: "Leg exercise", lb: ["reps", "knee angle", "", "avg score"], need: "hka", v: (P: any) => ang(P.h, P.k, P.a), a: () => 0, lo: 130, hi: 160, chk: (mn: number) => mn > 110 ? ["Bend your knee a bit more.", 15] : [OK_MSG, 0] },
   elbow: { n: "Pull / dip", lb: ["reps", "elbow angle", "", "avg score"], need: "sew", v: (P: any) => ang(P.s, P.e, P.w), a: () => 0, lo: 120, hi: 155, chk: (mn: number) => mn > 105 ? ["Bend your elbow more for a full rep.", 20] : [OK_MSG, 0] },
   raise: { n: "Arm raise / press", lb: ["reps", "arm lift", "", "avg score"], need: "seh", v: (P: any) => 180 - ang(P.e, P.s, P.h), a: () => 0, lo: 110, hi: 150, chk: (mn: number) => mn > 95 ? ["Raise your arms higher.", 20] : [OK_MSG, 0] },
-  free: { n: "Exercise", lb: ["mode", "", "", ""], need: "", free: 1 }
+  free: { n: "Exercise", lb: ["reps", "tracking", "angle", ""], need: "", free: 1 }
 };
 
+// Skeleton drawn on screen, so arms and hands are visibly tracked too.
+const BONES: [number, number][] = [
+  [11, 12], [11, 13], [13, 15], [15, 19], [12, 14], [14, 16], [16, 20],
+  [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28], [27, 31], [28, 32]
+];
+const JOINTS = [0, 11, 12, 13, 14, 15, 16, 19, 20, 23, 24, 25, 26, 27, 28];
+
+// Angles the auto counter watches; it follows whichever moves the most.
+const AUTO: { n: string; p: [number, number, number] }[] = [
+  { n: "left elbow", p: [11, 13, 15] },
+  { n: "right elbow", p: [12, 14, 16] },
+  { n: "left arm", p: [13, 11, 23] },
+  { n: "right arm", p: [14, 12, 24] },
+  { n: "left knee", p: [23, 25, 27] },
+  { n: "right knee", p: [24, 26, 28] },
+  { n: "left hip", p: [11, 23, 25] },
+  { n: "right hip", p: [12, 24, 26] }
+];
+const VIS = 0.4;
+
 function kindOf(n: string) {
-  return /mountain|dead bug|bird dog|superman|chest press|rear-delt|fly/i.test(n) ? "free"
+  return /mountain|dead bug|bird dog|superman|rear-delt|fly|jack|climber/i.test(n) ? "free"
     : /squat/i.test(n) ? "squat"
     : /lunge|step-up/i.test(n) ? "lunge"
     : /push-up/i.test(n) ? "pushup"
@@ -67,7 +87,7 @@ function kindOf(n: string) {
     : /wall angel|posture|chin/i.test(n) ? "posture"
     : /deadlift|hinge/i.test(n) ? "hinge"
     : /leg press|hamstring/i.test(n) ? "knee"
-    : /row|pulldown|dip/i.test(n) ? "elbow"
+    : /row|pulldown|dip|curl(?! machine)|chest press|tricep/i.test(n) ? "elbow"
     : /lateral|shoulder press|overhead/i.test(n) ? "raise"
     : "free";
 }
@@ -161,7 +181,7 @@ export default function PostureCoachModal() {
       } catch {}
       pose = null;
       const st = stateRef.current;
-      if (!st.done && !cfg.stat && !cfg.free) {
+      if (!st.done && !cfg.stat) {
         st.done = true;
         const n = cfg.hold ? Math.round(st.sec) : st.reps;
         if (n >= 1 && coachModalExercise) {
@@ -176,7 +196,7 @@ export default function PostureCoachModal() {
         if (!active) return;
         const PoseCtor = (window as any).Pose;
         pose = new PoseCtor({ locateFile: (f: string) => CDN + f });
-        pose.setOptions({ modelComplexity: 1, smoothLandmarks: true, minDetectionConfidence: 0.6, minTrackingConfidence: 0.6 });
+        pose.setOptions({ modelComplexity: 1, smoothLandmarks: true, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
         pose.onResults((res: any) => {
           const v = vidRef.current;
           const c = canRef.current;
@@ -195,7 +215,8 @@ export default function PostureCoachModal() {
           }
 
           const vi = (i: number) => L[i].visibility;
-          const rt = vi(24) + vi(26) + vi(28) > vi(23) + vi(25) + vi(27);
+          const armMode = k === "elbow" || k === "raise" || k === "pushup";
+          const rt = armMode ? vi(12) + vi(14) + vi(16) > vi(11) + vi(13) + vi(15) : vi(24) + vi(26) + vi(28) > vi(23) + vi(25) + vi(27);
           const M: any = { s: rt ? 12 : 11, e: rt ? 14 : 13, w: rt ? 16 : 15, h: rt ? 24 : 23, k: rt ? 26 : 25, a: rt ? 28 : 27 };
           const O: any = { s: rt ? 11 : 12, h: rt ? 23 : 24, k: rt ? 25 : 26, a: rt ? 27 : 28 };
           const P: any = {};
@@ -203,15 +224,47 @@ export default function PostureCoachModal() {
           for (const key in M) P[key] = L[M[key]];
           for (const key in O) Q[key] = L[O[key]];
 
-          if (!cfg.stat && [...cfg.need].some((key: string) => vi(M[key]) < 0.5)) {
-            setTip("Stand side-on, a bit further away so all joints are visible.");
+          const st = stateRef.current;
+          const drawSkeleton = (bad: boolean, focus: number[]) => {
+            const X = (i: number) => L[i].x * c.width;
+            const Y = (i: number) => L[i].y * c.height;
+            ctx.lineCap = "round";
+            ctx.lineWidth = 4;
+            ctx.strokeStyle = "rgba(255,255,255,0.75)";
+            for (const [a, b] of BONES) {
+              if (vi(a) < VIS || vi(b) < VIS) continue;
+              ctx.beginPath();
+              ctx.moveTo(X(a), Y(a));
+              ctx.lineTo(X(b), Y(b));
+              ctx.stroke();
+            }
+            if (focus.length > 1) {
+              ctx.lineWidth = 7;
+              ctx.strokeStyle = bad ? "#ff6b76" : "#3ccb8a";
+              ctx.beginPath();
+              focus.forEach((i, idx) => (idx ? ctx.lineTo(X(i), Y(i)) : ctx.moveTo(X(i), Y(i))));
+              ctx.stroke();
+            }
+            for (const i of JOINTS) {
+              if (vi(i) < VIS) continue;
+              ctx.beginPath();
+              ctx.arc(X(i), Y(i), focus.includes(i) ? 7 : 5, 0, Math.PI * 2);
+              ctx.fillStyle = focus.includes(i) ? (bad ? "#ff6b76" : "#3ccb8a") : "#ffffff";
+              ctx.fill();
+            }
+          };
+
+          if (!cfg.stat && !cfg.free && [...cfg.need].some((key: string) => vi(M[key]) < VIS)) {
+            drawSkeleton(false, []);
+            setTip(armMode ? "Keep your working arm, shoulder and hip in view." : "Stand side-on, a bit further away so all joints are visible.");
             setTipTone("warn");
             return;
           }
 
-          let pts = [P.s, P.h, P.k, P.a];
+          const idx: Record<string, number> = M;
+          let focus: number[] = [idx.s, idx.h, idx.k, idx.a];
+          if (armMode) focus = k === "raise" ? [idx.h, idx.s, idx.e, idx.w] : [idx.s, idx.e, idx.w];
           let isBad = false;
-          const st = stateRef.current;
 
           if (cfg.stat) {
             const wide = Math.abs(L[11].x - L[12].x) > 0.12;
@@ -235,11 +288,61 @@ export default function PostureCoachModal() {
             isBad = tone === "bad";
             setTip(msg);
             setTipTone(tone);
-            pts = [L[rt ? 8 : 7], P.s, P.h, P.a];
+            focus = [rt ? 8 : 7, idx.s, idx.h, idx.a];
           } else if (cfg.free) {
-            setTip("Camera is on. Perform the movement with controlled form.");
-            setTipTone("good");
-            setStats(["live", "", "", ""]);
+            // Auto counter: follow the joint with the biggest movement over the last ~3 s.
+            const au = st.auto || (st.auto = { hist: {} as Record<string, number[]>, sm: {} as Record<string, number>, lock: "", ph: "", reps: 0 });
+            let best = "";
+            let bestRange = 0;
+            for (const j of AUTO) {
+              const [a, b, cc] = j.p;
+              if (vi(a) < VIS || vi(b) < VIS || vi(cc) < VIS) continue;
+              const raw = ang(L[a], L[b], L[cc]);
+              const sm = (au.sm[j.n] = au.sm[j.n] == null ? raw : au.sm[j.n] * 0.6 + raw * 0.4);
+              const h = (au.hist[j.n] = au.hist[j.n] || []);
+              h.push(sm);
+              if (h.length > 90) h.shift();
+              const range = Math.max(...h) - Math.min(...h);
+              if (range > bestRange) {
+                bestRange = range;
+                best = j.n;
+              }
+            }
+            const lockH = au.lock ? au.hist[au.lock] : null;
+            const lockRange = lockH && lockH.length ? Math.max(...lockH) - Math.min(...lockH) : 0;
+            if (!au.lock || lockRange < 25 || (bestRange > lockRange * 1.8 && best !== au.lock)) {
+              if (au.lock !== best) au.ph = "";
+              au.lock = bestRange > 30 ? best : "";
+            }
+            if (au.lock) {
+              const h = au.hist[au.lock];
+              const lo = Math.min(...h);
+              const hi = Math.max(...h);
+              const mid = (lo + hi) / 2;
+              const band = (hi - lo) * 0.22;
+              const cur = au.sm[au.lock];
+              if (cur > mid + band) {
+                if (au.ph === "low") {
+                  au.reps++;
+                  st.reps = au.reps;
+                  say(`${au.reps}`, true);
+                }
+                au.ph = "high";
+              } else if (cur < mid - band) {
+                if (!au.ph) au.ph = "low";
+                else if (au.ph === "high") au.ph = "low";
+              }
+              const jt = AUTO.find(j => j.n === au.lock)!;
+              focus = [...jt.p];
+              setTip(`Tracking your ${au.lock}. Keep moving with control.`);
+              setTipTone("good");
+              setStats([au.reps, au.lock, `${Math.round(cur)}°`, ""]);
+            } else {
+              focus = [];
+              setTip("Start the movement. Arms, legs and hips are all tracked.");
+              setTipTone("");
+              setStats([au.reps, "-", "-", ""]);
+            }
           } else if (cfg.hold) {
             const l = ang(P.s, P.h, P.a);
             const ok = l >= 165;
@@ -264,7 +367,14 @@ export default function PostureCoachModal() {
             }
             setStats([st.sec.toFixed(0), `${Math.round(l)}°`, "", ""]);
           } else {
-            const v1 = cfg.v(P, Q);
+            let v1raw = cfg.v(P, Q);
+            if (armMode && k !== "pushup") {
+              // Use both arms when both are visible, so front-facing moves work too.
+              const O2: any = { s: L[rt ? 11 : 12], e: L[rt ? 13 : 14], w: L[rt ? 15 : 16], h: L[rt ? 23 : 24] };
+              if (vi(rt ? 11 : 12) > VIS && vi(rt ? 13 : 14) > VIS && vi(rt ? 15 : 16) > VIS) v1raw = Math.min(v1raw, cfg.v(O2, null));
+            }
+            st.sm = st.sm == null ? v1raw : st.sm * 0.55 + v1raw * 0.45;
+            const v1 = st.sm;
             const a1 = cfg.a(P);
             if (st.ph === "ext") {
               if (v1 < cfg.lo) {
@@ -293,16 +403,7 @@ export default function PostureCoachModal() {
             setStats([st.reps, `${Math.round(v1)}°`, cfg.lb[2] ? `${Math.round(a1)}°` : "", avg]);
           }
 
-          ctx.lineWidth = 6;
-          ctx.lineCap = "round";
-          ctx.lineJoin = "round";
-          ctx.strokeStyle = isBad ? "#ff6b76" : "#3ccb8a";
-          ctx.beginPath();
-          pts.forEach((pt, idx) => {
-            if (idx === 0) ctx.moveTo(pt.x * c.width, pt.y * c.height);
-            else ctx.lineTo(pt.x * c.width, pt.y * c.height);
-          });
-          ctx.stroke();
+          drawSkeleton(isBad, focus);
         });
 
         stream = await navigator.mediaDevices.getUserMedia({
@@ -349,7 +450,7 @@ export default function PostureCoachModal() {
   const k = coachModalExercise ? kindOf(coachModalExercise) : "free";
   const cfg = MODES[k];
   const close = () => openCoachModal(null);
-  const showRep = coachModalExercise && !cfg.stat && !cfg.free;
+  const showRep = coachModalExercise && !cfg.stat;
 
   return (
     <dialog
@@ -366,7 +467,7 @@ export default function PostureCoachModal() {
           <div className="dlg-head">
             <div>
               <h2 id="cam-h">{coachModalExercise}</h2>
-              <p>{cfg.stat ? "Posture check" : cfg.free ? "Camera on for self-check" : cfg.hold ? "Hold timer with body-line check" : "Rep counter with form feedback"}</p>
+              <p>{cfg.stat ? "Posture check" : cfg.free ? "Auto rep counter: follows whichever joint you move" : cfg.hold ? "Hold timer with body-line check" : "Rep counter with form feedback"}</p>
             </div>
             <button type="button" className="icon-btn" aria-label="Close camera" onClick={close}>
               <X size={20} />
