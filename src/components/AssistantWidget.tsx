@@ -333,7 +333,7 @@ export default function AssistantWidget() {
       if (Date.now() > neuralDownUntil.current) {
         try {
           const r = await fetchClip(c, tl, "neural", ac.signal);
-          if (r.engine === "gemini") return [r.url];
+          if (r.engine !== "basic") return [r.url];
           URL.revokeObjectURL(r.url);
         } catch (e: any) {
           if (e?.name === "AbortError") throw e;
